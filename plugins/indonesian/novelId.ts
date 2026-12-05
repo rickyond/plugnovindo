@@ -2,6 +2,7 @@ import { fetchApi } from '@libs/fetch';
 import { Plugin } from '@/types/plugin';
 import { load as loadCheerio } from 'cheerio';
 import { NovelStatus } from '@libs/novelStatus';
+import { Filters, FilterTypes } from '@libs/filterInputs';
 import {
   PluginError,
   assertNoChallenge,
@@ -17,7 +18,7 @@ class NovelIdPlugin implements Plugin.PagePlugin {
   name = 'NovelID';
   icon = 'src/id/novelId/icon.png';
   site = SITE;
-  version = '1.0.3';
+  version = '1.0.4';
 
   private async fetchHtml(
     url: string,
@@ -94,11 +95,15 @@ class NovelIdPlugin implements Plugin.PagePlugin {
 
   async popularNovels(
     pageNo: number,
-    _options: Plugin.PopularNovelsOptions,
+    {
+      filters,
+      showLatestNovels,
+    }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
     const page = Math.max(1, pageNo || 1);
-    const url =
-      page === 1 ? `${this.site}/genre/` : `${this.site}/genre//page/${page}/`;
+    const genre = showLatestNovels ? 'terbaru' : filters?.genre?.value || '';
+    const base = genre ? `${this.site}/genre/${genre}/` : `${this.site}/genre/`;
+    const url = page === 1 ? base : `${base}${genre ? '' : '/'}page/${page}/`;
     const html = await this.fetchHtml(url);
     return this.parseNovelCards(loadCheerio(html));
   }
@@ -248,6 +253,30 @@ class NovelIdPlugin implements Plugin.PagePlugin {
   }
 
   resolveUrl = (path: string): string => new URL(path, this.site).href;
+
+  filters = {
+    genre: {
+      label: 'Genre / Kategori',
+      value: '',
+      type: FilterTypes.Picker,
+      options: [
+        { label: 'Semua', value: '' },
+        { label: 'Terbaru', value: 'terbaru' },
+        { label: 'Tamat', value: 'tamat' },
+        { label: 'Novel Translate', value: 'novel-translate' },
+        { label: 'Aksi', value: 'aksi' },
+        { label: 'Fantasi', value: 'fantasi' },
+        { label: 'Horror', value: 'horror' },
+        { label: 'Komedi', value: 'komedi' },
+        { label: 'Komik', value: 'komik' },
+        { label: 'Motivasi', value: 'motivasi' },
+        { label: 'Novel Anak', value: 'novel-anak' },
+        { label: 'Religi', value: 'religi' },
+        { label: 'Romantis', value: 'romantis' },
+        { label: 'Sastra', value: 'sastra' },
+      ],
+    },
+  } satisfies Filters;
 }
 
 export default new NovelIdPlugin();

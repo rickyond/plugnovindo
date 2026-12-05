@@ -1,6 +1,7 @@
 import { load as parseHTML } from 'cheerio';
 import { fetchApi } from '@libs/fetch';
 import { Plugin } from '@/types/plugin';
+import { Filters, FilterTypes } from '@libs/filterInputs';
 
 const BASE = 'https://grensia.blogspot.com';
 const SEARCH_PAGE_SIZE = 150;
@@ -130,8 +131,20 @@ class GrensiaPlugin implements Plugin.PluginBase {
   name = 'Grensia';
   icon = 'src/id/grensia/icon.png';
   site = `${BASE}/`;
-  version = '1.0.1';
-  filters = undefined;
+  version = '1.0.2';
+
+  filters = {
+    sort: {
+      label: 'Urutkan',
+      value: 'latest',
+      type: FilterTypes.Picker,
+      options: [
+        { label: 'Terbaru', value: 'latest' },
+        { label: 'A-Z', value: 'az' },
+        { label: 'Z-A', value: 'za' },
+      ],
+    },
+  } satisfies Filters;
 
   private landingCache?: Promise<Landing[]>;
 
@@ -157,7 +170,10 @@ class GrensiaPlugin implements Plugin.PluginBase {
     return this.landingCache;
   }
 
-  async popularNovels(pageNo: number): Promise<Plugin.NovelItem[]> {
+  async popularNovels(
+    pageNo: number,
+    { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
+  ): Promise<Plugin.NovelItem[]> {
     if (pageNo > 1) return [];
 
     const landings = await this.getLandings();
@@ -173,6 +189,14 @@ class GrensiaPlugin implements Plugin.PluginBase {
         cover: landing.cover,
       });
     });
+
+    const sort = filters?.sort?.value || 'latest';
+    if (sort === 'az') {
+      novels.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (sort === 'za') {
+      novels.sort((a, b) => b.name.localeCompare(a.name));
+    }
+
     return novels;
   }
 

@@ -41,8 +41,23 @@ class NovelRingan implements Plugin.PluginBase {
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png';
   site = 'https://novelringan.com/';
-  version = '1.1.2';
+  version = '1.1.3';
   coverUriPrefix = 'https://i0.wp.com/novelringan.com/wp-content/uploads/';
+
+  private resolveCover(sxrx?: string): string | undefined {
+    const clean = sxrx?.trim().replace(/^\/+/, '');
+    if (!clean) return undefined;
+    const origUrl = `${this.site}wp-content/uploads/${clean}`;
+    // novelringan.com rotates/flips cover images server-side and restores them via CSS:
+    // `/flip-` -> rotate(180deg), `/flop-` -> scaleX(-1). Un-transform via wsrv.nl for LNReader.
+    if (clean.includes('/flip-') || clean.startsWith('flip-')) {
+      return `https://wsrv.nl/?url=${encodeURIComponent(origUrl)}&ro=180`;
+    }
+    if (clean.includes('/flop-') || clean.startsWith('flop-')) {
+      return `https://wsrv.nl/?url=${encodeURIComponent(origUrl)}&flop`;
+    }
+    return `${this.coverUriPrefix}${clean}`;
+  }
 
   private async fetchHtml(
     url: string,
@@ -60,8 +75,9 @@ class NovelRingan implements Plugin.PluginBase {
 
     loadedCheerio('article.post').each((idx, ele) => {
       const novelName = loadedCheerio(ele).find('.entry-title').text()?.trim();
-      const novelCover =
-        this.coverUriPrefix + loadedCheerio(ele).find('img').attr('data-sxrx');
+      const novelCover = this.resolveCover(
+        loadedCheerio(ele).find('img').attr('data-sxrx'),
+      );
       const novelUrl = loadedCheerio(ele).find('h2 > a').attr('href');
 
       if (!novelUrl) return;
@@ -137,9 +153,9 @@ class NovelRingan implements Plugin.PluginBase {
       chapters: [],
     };
 
-    novel.cover =
-      this.coverUriPrefix +
-      loadedCheerio('img.ts-post-image').attr('data-sxrx');
+    novel.cover = this.resolveCover(
+      loadedCheerio('img.ts-post-image').attr('data-sxrx'),
+    );
 
     loadedCheerio('.maininfo li').each(function () {
       const detailName = loadedCheerio(this).find('b').text().trim();

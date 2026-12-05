@@ -3,14 +3,14 @@ import { AnyNode } from 'domhandler';
 import { fetchApi } from '@libs/fetch';
 import { Plugin } from '@/types/plugin';
 import { NovelStatus } from '@libs/novelStatus';
-// import { Filters, FilterTypes } from '@libs/filterInputs';
+import { Filters, FilterTypes } from '@libs/filterInputs';
 
 class IndoWebNovel implements Plugin.PluginBase {
   id = 'IDWN.id';
   name = 'IndoWebNovel';
   icon = 'src/id/indowebnovel/icon.png';
   site = 'https://indowebnovel.id/';
-  version = '1.3.2';
+  version = '1.3.3';
 
   private headers = {
     'User-Agent':
@@ -72,20 +72,27 @@ class IndoWebNovel implements Plugin.PluginBase {
 
   async popularNovels(
     page = 1,
-    // { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
+    {
+      filters,
+      showLatestNovels,
+    }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
-    /*
-    let link = `${this.site}advanced-search/page/${page}/?title=&author=&yearx=`;
-    link += `&status=${filters.status.value}`;
-    link += `&type=${filters.type.value}`;
-    link += `&order=${filters.sort.value}`;
+    const sort = showLatestNovels
+      ? 'update'
+      : filters?.sort?.value || 'popular';
+    const countries = filters?.lang?.value?.length
+      ? filters.lang.value
+      : ['china', 'jepang', 'korea', 'unknown'];
 
-    if (filters.lang.value.length)
-      link += filters.lang.value.map(i => `&country[]=${i}`).join('');
-    if (filters.genre.value.length)
+    let link = `${this.site}advanced-search/page/${page}/?title=&author=&yearx=`;
+    link += `&status=${filters?.status?.value || ''}`;
+    link += `&type=${filters?.type?.value || ''}`;
+    link += `&order=${sort}`;
+    link += countries.map(i => `&country[]=${i}`).join('');
+    if (filters?.genre?.value?.length) {
       link += filters.genre.value.map(i => `&genre[]=${i}`).join('');
-    */
-    const link = this.site + `page/${page}/?s`;
+    }
+
     const body = await this.fetchPage(link);
 
     const loadedCheerio = parseHTML(body);
@@ -471,89 +478,95 @@ class IndoWebNovel implements Plugin.PluginBase {
     return this.parseNovels(loadedCheerio);
   }
 
-  // filters = {
-  //   status: {
-  //     value: '',
-  //     label: 'Status',
-  //     options: [
-  //       { label: 'All', value: '' },
-  //       { label: 'Ongoing', value: 'ongoing' },
-  //       { label: 'Completed', value: 'completed' },
-  //     ],
-  //     type: FilterTypes.Picker,
-  //   },
-  //   type: {
-  //     value: '',
-  //     label: 'Type',
-  //     options: [
-  //       { label: 'All', value: '' },
-  //       { label: 'Web Novel', value: 'Web+Novel' },
-  //       { label: 'Light Novel', value: 'Light+Novel' },
-  //     ],
-  //     type: FilterTypes.Picker,
-  //   },
-  //   sort: {
-  //     value: 'rating',
-  //     label: 'Order By',
-  //     options: [
-  //       { label: 'A-Z', value: 'title' },
-  //       { label: 'Z-A', value: 'titlereverse' },
-  //       { label: 'Latest Update', value: 'update' },
-  //       { label: 'Latest Added', value: 'latest' },
-  //       { label: 'Popular', value: 'popular' },
-  //       { label: 'Rating', value: 'rating' },
-  //     ],
-  //     type: FilterTypes.Picker,
-  //   },
-  //   lang: {
-  //     value: ['china', 'jepang', 'korea', 'unknown'],
-  //     label: 'Country',
-  //     options: [
-  //       { label: 'China', value: 'china' },
-  //       { label: 'Jepang', value: 'jepang' },
-  //       { label: 'Korea', value: 'korea' },
-  //       { label: 'Unknown', value: 'unknown' },
-  //     ],
-  //     type: FilterTypes.CheckboxGroup,
-  //   },
-  //   genre: {
-  //     value: [],
-  //     label: 'Genres',
-  //     options: [
-  //       { label: 'Action', value: 'action' },
-  //       { label: 'Adult', value: 'adult' },
-  //       { label: 'Adventure', value: 'adventure' },
-  //       { label: 'Comedy', value: 'comedy' },
-  //       { label: 'Drama', value: 'drama' },
-  //       { label: 'Ecchi', value: 'ecchi' },
-  //       { label: 'Fantasy', value: 'fantasy' },
-  //       { label: 'Gender Bender', value: 'gender-bender' },
-  //       { label: 'Harem', value: 'harem' },
-  //       { label: 'Horror', value: 'horror' },
-  //       { label: 'Josei', value: 'josei' },
-  //       { label: 'Josei', value: 'josei' },
-  //       { label: 'Martial Arts', value: 'martial-arts' },
-  //       { label: 'Mature', value: 'mature' },
-  //       { label: 'Mecha', value: 'mecha' },
-  //       { label: 'Mystery', value: 'mystery' },
-  //       { label: 'Psychological', value: 'psychological' },
-  //       { label: 'Romance', value: 'romance' },
-  //       { label: 'School Life', value: 'school-life' },
-  //       { label: 'Sci-fi', value: 'sci-fi' },
-  //       { label: 'Seinen', value: 'seinen' },
-  //       { label: 'Shoujo', value: 'shoujo' },
-  //       { label: 'Shounen', value: 'shounen' },
-  //       { label: 'Slice of Life', value: 'slice-of-life' },
-  //       { label: 'Smut', value: 'smut' },
-  //       { label: 'Supernatural', value: 'supernatural' },
-  //       { label: 'Tragedy', value: 'tragedy' },
-  //       { label: 'Wuxia', value: 'wuxia' },
-  //       { label: 'Xianxia', value: 'xianxia' },
-  //       { label: 'Xuanhuan', value: 'xuanhuan' },
-  //     ],
-  //     type: FilterTypes.CheckboxGroup,
-  //   },
-  // } satisfies Filters;
+  filters = {
+    status: {
+      value: '',
+      label: 'Status',
+      options: [
+        { label: 'All', value: '' },
+        { label: 'Ongoing', value: 'ongoing' },
+        { label: 'Completed', value: 'completed' },
+      ],
+      type: FilterTypes.Picker,
+    },
+    type: {
+      value: '',
+      label: 'Type',
+      options: [
+        { label: 'All', value: '' },
+        { label: 'Web Novel', value: 'Web+Novel' },
+        { label: 'Light Novel', value: 'Light+Novel' },
+      ],
+      type: FilterTypes.Picker,
+    },
+    sort: {
+      value: 'popular',
+      label: 'Order By',
+      options: [
+        { label: 'A-Z', value: 'title' },
+        { label: 'Z-A', value: 'titlereverse' },
+        { label: 'Latest Update', value: 'update' },
+        { label: 'Latest Added', value: 'latest' },
+        { label: 'Popular', value: 'popular' },
+        { label: 'Rating', value: 'rating' },
+      ],
+      type: FilterTypes.Picker,
+    },
+    lang: {
+      value: ['china', 'jepang', 'korea', 'unknown'],
+      label: 'Country',
+      options: [
+        { label: 'China', value: 'china' },
+        { label: 'Jepang', value: 'jepang' },
+        { label: 'Korea', value: 'korea' },
+        { label: 'Unknown', value: 'unknown' },
+      ],
+      type: FilterTypes.CheckboxGroup,
+    },
+    genre: {
+      value: [],
+      label: 'Genres',
+      options: [
+        { label: 'Action', value: 'action' },
+        { label: 'Adult', value: 'adult' },
+        { label: 'Adventure', value: 'adventure' },
+        { label: 'China', value: 'china' },
+        { label: 'Comedy', value: 'comedy' },
+        { label: 'Drama', value: 'drama' },
+        { label: 'Ecchi', value: 'ecchi' },
+        { label: 'Fantasy', value: 'fantasy' },
+        { label: 'Game', value: 'game' },
+        { label: 'Gender Bender', value: 'gender-bender' },
+        { label: 'Harem', value: 'harem' },
+        { label: 'Historical', value: 'historical' },
+        { label: 'Horror', value: 'horror' },
+        { label: 'Jepang', value: 'jepang' },
+        { label: 'Josei', value: 'josei' },
+        { label: 'Martial Arts', value: 'martial-arts' },
+        { label: 'Mature', value: 'mature' },
+        { label: 'Mecha', value: 'mecha' },
+        { label: 'Mystery', value: 'mystery' },
+        { label: 'Original (Inggris)', value: 'original-inggris' },
+        { label: 'Psychological', value: 'psychological' },
+        { label: 'Romance', value: 'romance' },
+        { label: 'School Life', value: 'school-life' },
+        { label: 'Sci-fi', value: 'sci-fi' },
+        { label: 'Seinen', value: 'seinen' },
+        { label: 'Seinen Xuanhuan', value: 'seinen-xuanhuan' },
+        { label: 'Shounen', value: 'shounen' },
+        { label: 'Slice of Life', value: 'slice-of-life' },
+        { label: 'Smut', value: 'smut' },
+        { label: 'Sports', value: 'sports' },
+        { label: 'Supernatural', value: 'supernatural' },
+        { label: 'Tragedy', value: 'tragedy' },
+        { label: 'Wuxia', value: 'wuxia' },
+        { label: 'Xianxia', value: 'xianxia' },
+        { label: 'Xuanhuan', value: 'xuanhuan' },
+        { label: 'Xuanhuan Events', value: 'xuanhuan-events' },
+      ],
+      type: FilterTypes.CheckboxGroup,
+    },
+  } satisfies Filters;
 }
 
 export default new IndoWebNovel();
