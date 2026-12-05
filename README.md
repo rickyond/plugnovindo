@@ -1,83 +1,100 @@
-# Plugnovindo — Repo Plugin LNReader Khusus Bahasa Indonesia
+# Plugnovindo — LNReader Indonesian Plugins Repository
 
-Repository pribadi untuk membuat, menguji, memperbaiki, dan mempublikasikan plugin [LNReader](https://github.com/LNReader/lnreader) (v3.0.0+) khusus **Bahasa Indonesia**.
+![Plugins](https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/total.svg)
+[![Publish Plugins](https://github.com/rickyond/plugnovindo/actions/workflows/publish-plugins.yml/badge.svg)](https://github.com/rickyond/plugnovindo/actions/workflows/publish-plugins.yml)
 
-## Daftar Plugin Aktif (`plugins/indonesian/`)
+Repositori plugin **LNReader (v3.0.0+)** khusus **Bahasa Indonesia** — berisi kumpulan sumber baca light novel, web novel, wuxia, dan xianxia berbahasa Indonesia yang dirawat aktif dan diperbaiki untuk dipakai di aplikasi [LNReader](https://github.com/LNReader/lnreader).
 
-| Plugin | ID | Versi | Catatan |
-| --- | --- | --- | --- |
-| Grensia | `grensia` | `1.0.1` | Disalin dari repo resmi LNReader |
-| IndoWebNovel | `IDWN.id` | `1.3.2` | Disalin dari repo resmi LNReader |
-| MeioNovel | `meionovel` | `3.0.1` | Diperbaiki: meneruskan cookie sesi (`XSRF-TOKEN` & `meionovel-session`) ke endpoint `/baca/daftar` & `/baca/isi` agar tidak gagal `419` |
-| NovelGo | `novelgo.id` | `1.0.0` | Baru: dukungan daftar novel, filter genre, pencarian (`post_type=novel`), pagination chapter via `/wp-json/noveils/v1/chapters`, & isi chapter |
-| NovelID | `novelId` | `1.0.2` | Diperbaiki: selector judul kartu (`.content-title` & `.genre-item-title`) agar sinopsis/label tidak ikut masuk ke judul |
-| NovelRingan | `novelringan.com` | `1.1.0` | Disalin dari repo resmi LNReader |
-| SakuraNovel | `sakura.id` | `1.0.3` | Diperbaiki: menambahkan `assertNoChallenge` & `checkResponse` agar tantangan Cloudflare memunculkan prompt WebView di LNReader |
+---
 
-## Struktur Folder
+## Cara Pasang di Aplikasi LNReader
+
+Salin URL repositori di bawah ini ke aplikasi LNReader Anda:
+
+```text
+https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plugins.min.json
+```
+
+**Langkah pemasangan:**
+1. Buka aplikasi **LNReader** (v3.0.0 atau lebih baru).
+2. Masuk ke **Settings** → **Repositories** (atau **Plugins** → **Add repository**).
+3. Tempel URL di atas, lalu simpan.
+4. Refresh daftar plugin, lalu **install** sumber novel yang Anda inginkan.
+
+> **Catatan untuk pengguna sumber dengan proteksi Cloudflare (seperti SakuraNovel):** jika muncul pesan error/Cloudflare saat membuka novel atau daftar sumber, tekan **Open in WebView**, selesaikan verifikasi di WebView sekali, lalu kembali dan refresh halaman.
+
+---
+
+## Daftar Plugin Bahasa Indonesia
+
+| Sumber | Situs | Plugin ID | Versi | Catatan |
+| --- | --- | --- | --- | --- |
+| **Grensia** | [grensia.blogspot.com](https://grensia.blogspot.com/) | `grensia` | `1.0.1` | Blogspot light novel Indonesia |
+| **IndoWebNovel** | [indowebnovel.id](https://indowebnovel.id/) | `IDWN.id` | `1.3.2` | Light novel & web novel terjemahan |
+| **MeioNovel** | [meionovels.com](https://meionovels.com/) | `meionovel` | `3.0.1` | Diperbaiki agar session & token daftar/isi chapter berjalan lancar |
+| **NovelGo** | [novelgo.id](https://novelgo.id/) | `novelgo.id` | `1.0.0` | Mendukung filter 36 genre, pencarian, dan pagination chapter |
+| **NovelID** | [novelid.org](https://novelid.org) | `novelId` | `1.0.2` | Perbaikan judul kartu agar sinopsis & label tidak ikut terbaca |
+| **NovelRingan** | [novelringan.com](https://novelringan.com/) | `novelringan.com` | `1.1.0` | Wuxia, xianxia, dan web novel populer |
+| **SakuraNovel** | [sakuranovel.id](https://sakuranovel.id/) | `sakura.id` | `1.0.3` | Penanganan deteksi Cloudflare agar prompt WebView LNReader muncul |
+
+---
+
+## Lapor Error, Request Sumber, atau Kontribusi
+
+- **Plugin error / situs ganti domain?** Silakan buka **Issues** di repositori ini dengan menyertakan nama plugin, URL novel/chapter yang bermasalah, dan pesan error di LNReader.
+- **Ingin menambahkan sumber novel Indonesia lain?** Anda bisa mengajukan permintaan lewat **Issues** atau langsung membuat **Pull Request**.
+
+---
+
+## Pengembangan & Pengujian Lokal (Untuk Developer / Fork)
+
+Jika Anda ingin mem-fork repositori ini atau menambahkan plugin sendiri:
+
+### Struktur Direktori
 
 ```text
 plugnovindo/
-├── .github/workflows/
-│   └── publish-plugins.yml      # Auto-build & publish ke branch plugins/v3.0.0
-├── docs/
-│   └── plugin-template.ts       # Template starter untuk plugin baru
-├── plugins/indonesian/          # Sumber TypeScript semua plugin Bahasa Indonesia
-├── public/static/src/id/        # Ikon plugin (96x96 px)
+├── .github/workflows/publish-plugins.yml  # Auto-build & publish ke branch plugins/v3.0.0
+├── docs/plugin-template.ts                # Template starter plugin baru
+├── plugins/indonesian/                    # Kode sumber TypeScript semua plugin
+├── public/static/src/id/                  # Ikon plugin (disarankan 96x96 px)
 ├── scripts/
-│   ├── build-plugin-manifest.js # Minify & generate .dist/plugins.min.json
-│   ├── languages.js             # Dikonfigurasi khusus Indonesian: 'Bahasa Indonesia'
-│   ├── publish-plugins.sh       # Script publish untuk GitHub Actions
-│   ├── terser.js                # Minifier + fallback @libs/pluginError
-│   └── test-plugin.mjs          # CLI tester lokal untuk plugin .ts
-├── src/
-│   ├── lib/                     # Implementasi helper lokal
-│   ├── libs/                    # Alias @libs/* yang disediakan LNReader runtime
-│   └── types/                   # TypeScript definitions (PluginBase, Filters, dll.)
-├── package.json
-├── tsconfig.json
-└── tsconfig.production.json
+│   ├── build-plugin-manifest.js           # Minifikasi & generator .dist/plugins.min.json
+│   ├── languages.js                       # Konfigurasi bahasa (Indonesian)
+│   ├── publish-plugins.sh                 # Script publikasi untuk GitHub Actions
+│   ├── terser.js                          # Minifier + fallback @libs/pluginError
+│   └── test-plugin.mjs                    # CLI tester lokal untuk plugin .ts
+└── src/                                   # Typings & implementasi lokal @libs/*
 ```
 
-## Cara Menambah Plugin Baru
-
-1. Salin `docs/plugin-template.ts` ke `plugins/indonesian/<namaPlugin>.ts`.
-2. Pastikan `id` unik, dan `icon` mengarah ke path relatif di bawah `public/static/`, misalnya `src/id/<namaPlugin>/icon.png`.
-3. Simpan file ikon `96x96` px di `public/static/src/id/<namaPlugin>/icon.png`.
-
-## Pengujian & Build Lokal
+### Perintah yang Tersedia
 
 ```bash
-# Install dependency
+# 1. Install dependensi
 npm install
 
-# Cek TypeScript
+# 2. Cek tipe TypeScript
 npm run typecheck
 
-# Cek kontrak plugin secara offline
-npm run test:plugin -- plugins/indonesian/meionovel.ts --offline
+# 3. Uji kontrak plugin secara offline
+npm run test:plugin -- plugins/indonesian/novelgo.ts --offline
 
-# Live test ke situs target (popular, parseNovel, parseChapter, search)
-npm run test:plugin -- plugins/indonesian/meionovel.ts --search="slime"
+# 4. Uji langsung ke situs target (popular, detail novel, isi chapter, pencarian)
+npm run test:plugin -- plugins/indonesian/novelgo.ts --search="martial"
 
-# Compile & generate .dist/plugins.min.json secara lokal
+# 5. Build & buat manifest lokal (.dist/plugins.min.json)
 npm run build:full
+
+# 6. Jalankan server lokal untuk uji langsung di HP/emulator (port 3000)
+npm run serve:dev
 ```
 
-> **Catatan pengujian dari HP/emulator lokal:** jalankan `npm run serve:dev`, lalu tambahkan `http://<IP-PC>:3000/.dist/plugins.min.json` di LNReader.
+> **Fork ke akun GitHub Anda sendiri:** setelah fork atau push ke branch `main`, pastikan **Settings → Actions → General → Workflow permissions** diaktifkan ke **Read and write permissions** agar GitHub Actions otomatis membuat dan memperbarui branch `plugins/v3.0.0`.
 
-## Cara Publish ke GitHub & Pakai di LNReader
+---
 
-1. Commit lalu push ke repository GitHub pribadi Anda:
-   ```bash
-   git add .
-   git commit -m "feat: personal Indonesian LNReader plugins"
-   git remote add origin https://github.com/<username>/plugnovindo.git
-   git push -u origin main
-   ```
-2. GitHub Actions (`Publish Plugins`) akan otomatis build dan mempublikasikan hasil ke branch `plugins/v3.0.0`.
-   > Pastikan **Settings → Actions → General → Workflow permissions** di GitHub mengizinkan **Read and write permissions**.
-3. Di **LNReader** (`Settings` → `Repositories` / `Plugins` → `Add repository`), masukkan:
-   ```text
-   https://raw.githubusercontent.com/<username>/plugnovindo/plugins/v3.0.0/.dist/plugins.min.json
-   ```
+## Disclaimer & Lisensi
+
+Repositori ini hanya menyediakan skrip parser untuk aplikasi pembaca pihak ketiga dan **tidak menyimpan atau meng-host konten novel apa pun**. Seluruh teks, gambar, dan hak cipta tetap dimiliki oleh masing-masing situs sumber, penerjemah, dan penulis aslinya.
+
+Dirilis di bawah lisensi **MIT**.
