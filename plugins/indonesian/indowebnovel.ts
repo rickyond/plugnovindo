@@ -10,7 +10,7 @@ class IndoWebNovel implements Plugin.PluginBase {
   name = 'IndoWebNovel';
   icon = 'src/id/indowebnovel/icon.png';
   site = 'https://indowebnovel.id/';
-  version = '1.3.3';
+  version = '1.3.4';
 
   private headers = {
     'User-Agent':
@@ -84,7 +84,9 @@ class IndoWebNovel implements Plugin.PluginBase {
       ? filters.lang.value
       : ['china', 'jepang', 'korea', 'unknown'];
 
-    let link = `${this.site}advanced-search/page/${page}/?title=&author=&yearx=`;
+    let link = `${this.site}advanced-search/page/${page}/?title=`;
+    link += `&author=${encodeURIComponent(filters?.author?.value || '')}`;
+    link += `&yearx=${encodeURIComponent(filters?.yearx?.value || '')}`;
     link += `&status=${filters?.status?.value || ''}`;
     link += `&type=${filters?.type?.value || ''}`;
     link += `&order=${sort}`;
@@ -479,6 +481,16 @@ class IndoWebNovel implements Plugin.PluginBase {
   }
 
   filters = {
+    author: {
+      value: '',
+      label: 'Author',
+      type: FilterTypes.TextInput,
+    },
+    yearx: {
+      value: '',
+      label: 'Year',
+      type: FilterTypes.TextInput,
+    },
     status: {
       value: '',
       label: 'Status',

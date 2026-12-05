@@ -19,6 +19,7 @@ type Post = {
 
 type Landing = {
   name: string;
+  rawTitle: string;
   url: string;
   cover?: string;
 };
@@ -131,7 +132,7 @@ class GrensiaPlugin implements Plugin.PluginBase {
   name = 'Grensia';
   icon = 'src/id/grensia/icon.png';
   site = `${BASE}/`;
-  version = '1.0.2';
+  version = '1.0.3';
 
   filters = {
     sort: {
@@ -142,6 +143,17 @@ class GrensiaPlugin implements Plugin.PluginBase {
         { label: 'Terbaru', value: 'latest' },
         { label: 'A-Z', value: 'az' },
         { label: 'Z-A', value: 'za' },
+      ],
+    },
+    type: {
+      label: 'Tipe',
+      value: '',
+      type: FilterTypes.Picker,
+      options: [
+        { label: 'Semua', value: '' },
+        { label: 'Light Novel (LN)', value: 'ln' },
+        { label: 'Web Novel (WN)', value: 'wn' },
+        { label: 'Oneshoot', value: 'oneshoot' },
       ],
     },
   } satisfies Filters;
@@ -157,7 +169,14 @@ class GrensiaPlugin implements Plugin.PluginBase {
           posts.forEach(post => {
             if (post.url.indexOf('novel-translate-indonesia') >= 0) return;
             const name = landingName(post.title);
-            if (name) landings.push({ name, url: post.url, cover: post.cover });
+            if (name) {
+              landings.push({
+                name,
+                rawTitle: post.title,
+                url: post.url,
+                cover: post.cover,
+              });
+            }
           });
           return landings;
         })
@@ -172,14 +191,23 @@ class GrensiaPlugin implements Plugin.PluginBase {
 
   async popularNovels(
     pageNo: number,
-    { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
+    {
+      filters,
+      showLatestNovels,
+    }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
     if (pageNo > 1) return [];
 
+    const typeFilter = filters?.type?.value || '';
     const landings = await this.getLandings();
     const seen: Record<string, boolean> = {};
     const novels: Plugin.NovelItem[] = [];
     landings.forEach(landing => {
+      if (typeFilter === 'ln' && !/\(LN\)/i.test(landing.rawTitle)) return;
+      if (typeFilter === 'wn' && !/\(WN\)/i.test(landing.rawTitle)) return;
+      if (typeFilter === 'oneshoot' && !/oneshoot/i.test(landing.rawTitle))
+        return;
+
       const key = normalize(landing.name);
       if (seen[key]) return;
       seen[key] = true;
@@ -190,7 +218,7 @@ class GrensiaPlugin implements Plugin.PluginBase {
       });
     });
 
-    const sort = filters?.sort?.value || 'latest';
+    const sort = showLatestNovels ? 'latest' : filters?.sort?.value || 'latest';
     if (sort === 'az') {
       novels.sort((a, b) => a.name.localeCompare(b.name));
     } else if (sort === 'za') {

@@ -24,7 +24,7 @@ class SakuraNovel implements Plugin.PluginBase {
   name = 'SakuraNovel';
   icon = 'src/id/sakuranovel/icon.png';
   site = 'https://sakuranovel.id/';
-  version = '1.0.3';
+  version = '1.0.4';
 
   private async fetchHtml(
     url: string,
@@ -64,16 +64,22 @@ class SakuraNovel implements Plugin.PluginBase {
 
   async popularNovels(
     page: number,
-    { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
+    {
+      filters,
+      showLatestNovels,
+    }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
+    const sort = showLatestNovels
+      ? 'update'
+      : filters?.sort?.value || 'rating';
     let link = `${this.site}advanced-search/page/${page}/?title&author&yearx`;
-    link += `&status=${filters.status.value}`;
-    link += `&type=${filters.type.value}`;
-    link += `&order=${filters.sort.value}`;
+    link += `&status=${filters?.status?.value || ''}`;
+    link += `&type=${filters?.type?.value || ''}`;
+    link += `&order=${sort}`;
 
-    if (filters.lang.value.length)
+    if (filters?.lang?.value?.length)
       link += filters.lang.value.map(i => `&country[]=${i}`).join('');
-    if (filters.genre.value.length)
+    if (filters?.genre?.value?.length)
       link += filters.genre.value.map(i => `&genre[]=${i}`).join('');
 
     const body = await this.fetchHtml(link);
@@ -284,7 +290,6 @@ class SakuraNovel implements Plugin.PluginBase {
         { label: 'Gender Bender', value: 'gender-bender' },
         { label: 'Harem', value: 'harem' },
         { label: 'Horror', value: 'horror' },
-        { label: 'Josei', value: 'josei' },
         { label: 'Josei', value: 'josei' },
         { label: 'Martial Arts', value: 'martial-arts' },
         { label: 'Mature', value: 'mature' },

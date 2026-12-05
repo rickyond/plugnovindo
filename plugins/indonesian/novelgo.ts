@@ -23,7 +23,7 @@ class NovelGoPlugin implements Plugin.PluginBase {
   name = 'NovelGo';
   icon = 'src/id/novelgo/icon.png';
   site = 'https://novelgo.id/';
-  version = '1.0.1';
+  version = '1.0.2';
 
   private toAbsoluteUrl(path: string): string {
     if (/^https?:\/\//i.test(path)) return path;
@@ -136,12 +136,30 @@ class NovelGoPlugin implements Plugin.PluginBase {
 
   async popularNovels(
     pageNo: number,
-    { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
+    {
+      filters,
+      showLatestNovels,
+    }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
     const page = Math.max(1, pageNo || 1);
-    const genre = filters?.genre?.value;
-    const base = genre ? `${this.site}genre/${genre}/` : `${this.site}novel/`;
-    const url = page > 1 ? `${base}page/${page}/` : base;
+    const genre = filters?.genre?.value || '';
+    const status = filters?.status?.value || '';
+    const type = filters?.type?.value || '';
+    const sort = showLatestNovels ? '' : filters?.sort?.value || '';
+
+    const params: string[] = [];
+    if (status) params.push(`status=${encodeURIComponent(status)}`);
+    if (type) params.push(`type=${encodeURIComponent(type)}`);
+    if (sort) params.push(`sort=${encodeURIComponent(sort)}`);
+
+    const hasGenreRoute = Boolean(genre || params.length);
+    const base = genre
+      ? `${this.site}genre/${genre}/`
+      : hasGenreRoute
+        ? `${this.site}genre/`
+        : `${this.site}novel/`;
+    const pagedBase = page > 1 ? `${base}page/${page}/` : base;
+    const url = params.length ? `${pagedBase}?${params.join('&')}` : pagedBase;
 
     const html = await this.fetchHtml(url);
     return this.parseNovelCards(parseHTML(html));
@@ -241,6 +259,40 @@ class NovelGoPlugin implements Plugin.PluginBase {
   resolveUrl = (path: string): string => this.toAbsoluteUrl(path);
 
   filters = {
+    status: {
+      label: 'Status',
+      value: '',
+      type: FilterTypes.Picker,
+      options: [
+        { label: 'Semua', value: '' },
+        { label: 'Ongoing', value: 'ongoing' },
+        { label: 'Completed', value: 'completed' },
+      ],
+    },
+    type: {
+      label: 'Tipe',
+      value: '',
+      type: FilterTypes.Picker,
+      options: [
+        { label: 'Semua', value: '' },
+        { label: 'Web Novel', value: 'web-novel' },
+        { label: 'Web Novel (CN)', value: 'web-novel-cn' },
+        { label: 'Web Novel (JP)', value: 'web-novel-jp' },
+        { label: 'Web Novel (KR)', value: 'web-novel-kr' },
+        { label: 'Light Novel (JP)', value: 'light-novel-jp' },
+        { label: 'Raw Novel', value: 'raw-novel' },
+      ],
+    },
+    sort: {
+      label: 'Urutkan',
+      value: '',
+      type: FilterTypes.Picker,
+      options: [
+        { label: 'Default', value: '' },
+        { label: 'Rating Tertinggi', value: 'rating' },
+        { label: 'Terpopuler', value: 'popular' },
+      ],
+    },
     genre: {
       label: 'Genre',
       value: '',

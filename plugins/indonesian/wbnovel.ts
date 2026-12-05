@@ -26,7 +26,7 @@ class WBNovelPlugin implements Plugin.PluginBase {
   name = 'WBNovel';
   icon = 'src/id/wbnovel/icon.png';
   site = 'https://wbnovel.com/';
-  version = '2.4.2';
+  version = '2.4.3';
 
   private dateCache = new Map<string, string>();
 
@@ -454,7 +454,7 @@ class WBNovelPlugin implements Plugin.PluginBase {
       label: 'Status',
       value: [],
       options: [
-        { label: 'Completed', value: 'complete' },
+        { label: 'Completed', value: 'end' },
         { label: 'Ongoing', value: 'on-going' },
         { label: 'Canceled', value: 'canceled' },
         { label: 'On Hold', value: 'on-hold' },
