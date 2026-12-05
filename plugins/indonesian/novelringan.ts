@@ -41,7 +41,7 @@ class NovelRingan implements Plugin.PluginBase {
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png';
   site = 'https://novelringan.com/';
-  version = '1.1.1';
+  version = '1.1.2';
   coverUriPrefix = 'https://i0.wp.com/novelringan.com/wp-content/uploads/';
 
   private async fetchHtml(
@@ -80,27 +80,45 @@ class NovelRingan implements Plugin.PluginBase {
 
   async popularNovels(
     page: number,
-    { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
+    {
+      filters,
+      showLatestNovels,
+    }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
-    let link = `${this.site}advanced-search/page/${page}/?title`;
-    link += `&status=${filters.status.value}`;
-    link += `&order=${filters.sort.value}`;
+    const sort = showLatestNovels
+      ? 'update'
+      : filters?.sort?.value || 'update';
+    const hasCustomFilters =
+      Boolean(filters?.status?.value) ||
+      Boolean(filters?.type?.value?.length) ||
+      Boolean(filters?.genre?.value?.length);
 
-    if (filters.type.value.length)
-      link += filters.type.value.map((i: string) => `&type[]=${i}`).join('');
-    if (filters.genre.value.length)
-      link += filters.genre.value.map((i: string) => `&genre[]=${i}`).join('');
+    let link: string;
+    if (!hasCustomFilters && (sort === 'update' || sort === 'latest')) {
+      const base =
+        page <= 1 ? `${this.site}series/` : `${this.site}series/page/${page}/`;
+      link = sort === 'update' ? `${base}?order=update` : base;
+    } else {
+      const base =
+        page <= 1
+          ? `${this.site}advanced-search/`
+          : `${this.site}advanced-search/page/${page}/`;
+      link = `${base}?title&status=${filters?.status?.value || ''}&order=${sort}`;
+      if (filters?.type?.value?.length)
+        link += filters.type.value.map((i: string) => `&type[]=${i}`).join('');
+      if (filters?.genre?.value?.length)
+        link += filters.genre.value.map((i: string) => `&genre[]=${i}`).join('');
+    }
 
-    const result = await fetchApi(link);
-    const body = await result.text();
-
+    const body = await this.fetchHtml(link);
     const loadedCheerio = parseHTML(body);
     return this.parseNovels(loadedCheerio);
   }
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    const result = await fetchApi(this.site + novelPath);
-    const body = await result.text();
+    const body = await this.fetchHtml(this.site + novelPath, {
+      notFoundCode: PluginError.NovelNotFound,
+    });
 
     const loadedCheerio = parseHTML(body);
 
@@ -189,10 +207,10 @@ class NovelRingan implements Plugin.PluginBase {
     searchTerm: string,
     page: number,
   ): Promise<Plugin.NovelItem[]> {
-    const url = this.site + 'page/' + page + '/?s=' + searchTerm;
+    const base = page <= 1 ? this.site : `${this.site}page/${page}/`;
+    const url = `${base}?s=${encodeURIComponent(searchTerm)}`;
 
-    const result = await fetchApi(url);
-    const body = await result.text();
+    const body = await this.fetchHtml(url, { search: true });
 
     const loadedCheerio = parseHTML(body);
     return this.parseNovels(loadedCheerio);
@@ -210,7 +228,7 @@ class NovelRingan implements Plugin.PluginBase {
       type: FilterTypes.Picker,
     },
     sort: {
-      value: 'popular',
+      value: 'update',
       label: 'Urutkan',
       options: [
         { label: 'A-Z', value: 'title' },
