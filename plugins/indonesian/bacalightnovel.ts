@@ -17,7 +17,61 @@ class BacaLightNovelPlugin implements Plugin.PluginBase {
   name = 'Baca Light Novel';
   icon = 'src/id/bacalightnovel/icon.png';
   site = 'https://bacalightnovel.co/';
-  version = '1.1.15';
+  version = '1.1.16';
+  imageRequestInit: Plugin.ImageRequestInit = {
+    headers: {
+      Referer: this.site,
+    },
+  };
+
+  private async resolveCoverAsDataUri(url: string): Promise<string> {
+    if (!url || !url.startsWith('http') || url.startsWith('data:')) return url;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const controller =
+        typeof AbortController !== 'undefined' ? new AbortController() : null;
+      timeout = controller ? setTimeout(() => controller.abort(), 4000) : null;
+      const res = await fetchApi(url, {
+        headers: { Referer: this.site },
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (!res.ok) return url;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.startsWith('image/')) return url;
+      const blob = await res.blob();
+      return await new Promise<string>(resolve => {
+        const FileReaderClass =
+          typeof FileReader !== 'undefined'
+            ? FileReader
+            : (globalThis as unknown as { FileReader?: typeof FileReader })
+                .FileReader;
+        if (!FileReaderClass) return resolve(url);
+        const fr = new FileReaderClass();
+        fr.onloadend = () => {
+          resolve(typeof fr.result === 'string' ? fr.result : url);
+        };
+        fr.onerror = () => resolve(url);
+        fr.readAsDataURL(blob);
+      });
+    } catch {
+      return url;
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  }
+
+  private async resolveNovelsCovers(
+    novels: Plugin.NovelItem[],
+  ): Promise<Plugin.NovelItem[]> {
+    await Promise.all(
+      novels.map(async novel => {
+        if (novel.cover && novel.cover.startsWith('http')) {
+          novel.cover = await this.resolveCoverAsDataUri(novel.cover);
+        }
+      }),
+    );
+    return novels;
+  }
 
   private toAbsoluteUrl(path: string): string {
     if (/^https?:\/\//i.test(path)) return path;
@@ -124,7 +178,7 @@ class BacaLightNovelPlugin implements Plugin.PluginBase {
     }
 
     const html = await this.safeFetch(url);
-    return this.parseNovels(html);
+    return await this.resolveNovelsCovers(this.parseNovels(html));
   }
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
@@ -346,6 +400,9 @@ class BacaLightNovelPlugin implements Plugin.PluginBase {
       novel.chapters = chapters;
     }
 
+    if (novel.cover && novel.cover.startsWith('http')) {
+      novel.cover = await this.resolveCoverAsDataUri(novel.cover);
+    }
     novel.summary = novel.summary?.trim();
     return novel;
   }
@@ -424,7 +481,7 @@ class BacaLightNovelPlugin implements Plugin.PluginBase {
   ): Promise<Plugin.NovelItem[]> {
     const url = `${this.site}page/${page}/?s=${encodeURIComponent(searchTerm)}`;
     const html = await this.safeFetch(url, { search: true });
-    return this.parseNovels(html);
+    return await this.resolveNovelsCovers(this.parseNovels(html));
   }
 
   filters = {

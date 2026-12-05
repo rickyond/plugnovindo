@@ -45,12 +45,14 @@ export type FetchInit = {
   headers?: Record<string, string | undefined> | Headers;
   method?: string;
   body?: FormData | string;
+  signal?: AbortSignal;
   [x: string]:
     | string
     | Record<string, string | undefined>
     | undefined
     | FormData
-    | Headers;
+    | Headers
+    | AbortSignal;
 };
 
 const makeInit = async (init?: FetchInit) => {
