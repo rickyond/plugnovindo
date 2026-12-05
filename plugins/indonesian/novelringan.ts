@@ -41,17 +41,17 @@ class NovelRingan implements Plugin.PluginBase {
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png';
   site = 'https://novelringan.com/';
-  version = '1.1.5';
+  version = '1.1.6';
   coverUriPrefix = 'https://i0.wp.com/novelringan.com/wp-content/uploads/';
 
   private resolveCover(sxrx?: string): string | undefined {
     const clean = sxrx?.trim().replace(/^\/+/, '');
     if (!clean) return undefined;
     const origUrl = `${this.site}wp-content/uploads/${clean}`;
-    // novelringan.com flips cover images vertically (`/flip-`) or horizontally (`/flop-`).
-    // Un-transform via wsrv.nl (`&flip` = vertical, `&flop` = horizontal) for LNReader.
+    // novelringan.com obfuscates `/flip-` covers by flipping vertically and shifting hue by -120deg.
+    // Restore via wsrv.nl (`&flip&hue=120` for `/flip-`, `&flop` for `/flop-`).
     if (clean.includes('/flip-') || clean.startsWith('flip-')) {
-      return `https://wsrv.nl/?url=${encodeURIComponent(origUrl)}&flip`;
+      return `https://wsrv.nl/?url=${encodeURIComponent(origUrl)}&flip&hue=120`;
     }
     if (clean.includes('/flop-') || clean.startsWith('flop-')) {
       return `https://wsrv.nl/?url=${encodeURIComponent(origUrl)}&flop`;
