@@ -37,6 +37,7 @@ https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plug
 | **NovelID** | [novelid.org](https://novelid.org) | `novelId` | `1.0.2` | Perbaikan judul kartu agar sinopsis & label tidak ikut terbaca |
 | **NovelRingan** | [novelringan.com](https://novelringan.com/) | `novelringan.com` | `1.1.0` | Wuxia, xianxia, dan web novel populer |
 | **SakuraNovel** | [sakuranovel.id](https://sakuranovel.id/) | `sakura.id` | `1.0.3` | Penanganan deteksi Cloudflare agar prompt WebView LNReader muncul |
+| **WBNovel** | [wbnovel.com](https://wbnovel.com/) | `wbnovel` | `2.4.2` | Madara web novel Indonesia dengan filter genre, status, author, dan urutan |
 
 ---
 
