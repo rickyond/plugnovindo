@@ -2,6 +2,13 @@ import { CheerioAPI, load as parseHTML } from 'cheerio';
 import { fetchApi } from '@libs/fetch';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
+import {
+  PluginError,
+  assertNoChallenge,
+  checkResponse,
+  createPluginError,
+  type PluginErrorCode,
+} from '@libs/pluginError';
 
 const base64Chars =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -34,8 +41,19 @@ class NovelRingan implements Plugin.PluginBase {
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png';
   site = 'https://novelringan.com/';
-  version = '1.1.0';
+  version = '1.1.1';
   coverUriPrefix = 'https://i0.wp.com/novelringan.com/wp-content/uploads/';
+
+  private async fetchHtml(
+    url: string,
+    options?: { search?: boolean; notFoundCode?: PluginErrorCode },
+  ): Promise<string> {
+    const result = await fetchApi(url);
+    const body = await result.text();
+    assertNoChallenge(body, url, result.url);
+    checkResponse(result, options);
+    return body;
+  }
 
   parseNovels(loadedCheerio: CheerioAPI) {
     const novels: Plugin.NovelItem[] = [];
@@ -95,7 +113,7 @@ class NovelRingan implements Plugin.PluginBase {
 
     const novel: Plugin.SourceNovel = {
       path: novelPath,
-      name: styletag[0] || loadedCheerio('.entry-title').text() || 'Untitled',
+      name: (styletag[0] || loadedCheerio('.entry-title').text()).trim() || 'Untitled',
       author: styletag[1],
       summary: loadedCheerio('.maininfo > span > p').first().text().trim(),
       chapters: [],
@@ -122,7 +140,7 @@ class NovelRingan implements Plugin.PluginBase {
     const chapter: Plugin.ChapterItem[] = [];
 
     loadedCheerio('.bxcl > ul > li').each((i, el) => {
-      const chapterName = loadedCheerio(el).find('a').text();
+      const chapterName = loadedCheerio(el).find('a').text().trim();
       const chapterUrl = loadedCheerio(el).find('a').attr('href');
 
       if (!chapterUrl) return;
@@ -140,9 +158,9 @@ class NovelRingan implements Plugin.PluginBase {
 
   async parseChapter(chapterPath: string): Promise<string> {
     const url = this.site + chapterPath;
-
-    const result = await fetchApi(url);
-    const body = await result.text();
+    const body = await this.fetchHtml(url, {
+      notFoundCode: PluginError.ChapterNotFound,
+    });
 
     const loadedCheerio = parseHTML(body);
 
@@ -159,7 +177,10 @@ class NovelRingan implements Plugin.PluginBase {
       loadedCheerio(el).replaceWith(encoded ? decodeBase64Utf8(encoded) : '');
     });
 
-    const chapterText = content.html() || '';
+    const chapterText = (content.html() || '').trim();
+    if (!chapterText) {
+      throw createPluginError(PluginError.EmptyContent, { url });
+    }
 
     return chapterText;
   }

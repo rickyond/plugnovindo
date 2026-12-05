@@ -17,7 +17,7 @@ class BacaLightNovelPlugin implements Plugin.PluginBase {
   name = 'Baca Light Novel';
   icon = 'src/id/bacalightnovel/icon.png';
   site = 'https://bacalightnovel.co/';
-  version = '1.1.14';
+  version = '1.1.15';
 
   private toAbsoluteUrl(path: string): string {
     if (/^https?:\/\//i.test(path)) return path;
@@ -35,39 +35,69 @@ class BacaLightNovelPlugin implements Plugin.PluginBase {
     return html;
   }
 
-  private parseNovels(html: string): Plugin.NovelItem[] {
-    const normalizedHtml = load(html).html();
-    const novels: Plugin.NovelItem[] = [];
-
-    const articles = normalizedHtml.match(/<article([^]*?)<\/article>/g) || [];
-    for (const article of articles) {
-      const [, novelUrl, novelName] =
-        article.match(/<a href="([^"]*)".*? title="([^"]*)"/) || [];
-
-      if (novelName && novelUrl) {
-        const novelCover =
-          article.match(
-            /<img [^>]*?src="([^"]*)"[^>]*?(?: data-src="([^"]*)")?[^>]*>/,
-          ) || [];
-
-        let novelPath: string;
-        if (novelUrl.includes(this.site)) {
-          novelPath = novelUrl.replace(this.site, '');
-        } else {
-          const novelParts = novelUrl.split('/');
-          novelParts.shift();
-          novelParts.shift();
-          novelParts.shift();
-          novelPath = novelParts.join('/');
-        }
-
-        novels.push({
-          name: novelName,
-          cover: novelCover[2] || novelCover[1],
-          path: novelPath,
-        });
+  private extractCover(
+    image: ReturnType<ReturnType<typeof load>>,
+  ): string | undefined {
+    const candidates = [
+      image.attr('data-lazy-src'),
+      image.attr('data-src'),
+      image.attr('data-cfsrc'),
+      image.attr('data-srcset')?.split(' ')[0],
+      image.attr('data-lazy-srcset')?.split(' ')[0],
+      image.attr('srcset')?.split(' ')[0],
+      image.attr('src'),
+    ];
+    for (const raw of candidates) {
+      const candidate = raw?.trim();
+      if (!candidate || candidate.startsWith('data:')) continue;
+      if (candidate.startsWith('//')) return `https:${candidate}`;
+      if (/^https?:\/\//i.test(candidate)) return candidate;
+      try {
+        return new URL(candidate, this.site).href;
+      } catch {
+        continue;
       }
     }
+    return undefined;
+  }
+
+  private parseNovels(html: string): Plugin.NovelItem[] {
+    const $ = load(html);
+    const novels: Plugin.NovelItem[] = [];
+    const seen = new Set<string>();
+
+    $('article').each((_, el) => {
+      const $el = $(el);
+      const anchor = $el.find('a[title]').first().length
+        ? $el.find('a[title]').first()
+        : $el.find('a[href]').first();
+      const novelUrl = anchor.attr('href')?.trim() || '';
+      const novelName =
+        anchor.attr('title')?.trim() ||
+        $el.find('.tt, .ntitle, h2, h3').first().text().trim();
+
+      if (!novelName || !novelUrl) return;
+
+      let novelPath: string;
+      if (novelUrl.includes(this.site)) {
+        novelPath = novelUrl.replace(this.site, '');
+      } else {
+        const novelParts = novelUrl.split('/');
+        novelParts.shift();
+        novelParts.shift();
+        novelParts.shift();
+        novelPath = novelParts.join('/');
+      }
+
+      if (!novelPath || seen.has(novelPath)) return;
+      seen.add(novelPath);
+
+      novels.push({
+        name: novelName,
+        cover: this.extractCover($el.find('img').first()),
+        path: novelPath,
+      });
+    });
 
     return novels;
   }
@@ -133,7 +163,13 @@ class BacaLightNovelPlugin implements Plugin.PluginBase {
       onopentag: (name, attribs) => {
         if (!novel.cover && attribs['class']?.includes('ts-post-image')) {
           novel.name = attribs['title'] || '';
-          novel.cover = attribs['data-src'] || attribs['src'];
+          const candidate =
+            attribs['data-lazy-src'] || attribs['data-src'] || attribs['src'];
+          if (candidate && !candidate.startsWith('data:')) {
+            novel.cover = candidate.startsWith('//')
+              ? `https:${candidate}`
+              : candidate;
+          }
         } else if (
           attribs['class'] === 'genxed' ||
           attribs['class'] === 'sertogenre'

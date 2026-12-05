@@ -2,6 +2,13 @@ import { fetchApi } from '@libs/fetch';
 import { Plugin } from '@/types/plugin';
 import { load as loadCheerio } from 'cheerio';
 import { NovelStatus } from '@libs/novelStatus';
+import {
+  PluginError,
+  assertNoChallenge,
+  checkResponse,
+  createPluginError,
+  type PluginErrorCode,
+} from '@libs/pluginError';
 
 const SITE = 'https://novelid.org';
 
@@ -10,7 +17,18 @@ class NovelIdPlugin implements Plugin.PagePlugin {
   name = 'NovelID';
   icon = 'src/id/novelId/icon.png';
   site = SITE;
-  version = '1.0.2';
+  version = '1.0.3';
+
+  private async fetchHtml(
+    url: string,
+    options?: { search?: boolean; notFoundCode?: PluginErrorCode },
+  ): Promise<string> {
+    const response = await fetchApi(url);
+    const html = await response.text();
+    assertNoChallenge(html, url, response.url);
+    checkResponse(response, options);
+    return html;
+  }
 
   private absolutePath(href: string | undefined): string | undefined {
     if (!href) return undefined;
@@ -79,10 +97,10 @@ class NovelIdPlugin implements Plugin.PagePlugin {
     _options: Plugin.PopularNovelsOptions,
   ): Promise<Plugin.NovelItem[]> {
     const page = Math.max(1, pageNo || 1);
-    const url = page === 1 ? `${this.site}/` : `${this.site}/?page=${page}`;
-    const response = await fetchApi(url);
-    const $ = loadCheerio(await response.text());
-    return this.parseNovelCards($);
+    const url =
+      page === 1 ? `${this.site}/genre/` : `${this.site}/genre//page/${page}/`;
+    const html = await this.fetchHtml(url);
+    return this.parseNovelCards(loadCheerio(html));
   }
 
   async searchNovels(
@@ -91,10 +109,12 @@ class NovelIdPlugin implements Plugin.PagePlugin {
   ): Promise<Plugin.NovelItem[]> {
     const page = Math.max(1, pageNo || 1);
     const query = `s=${encodeURIComponent(searchTerm)}`;
-    const url = `${this.site}/?${query}${page > 1 ? `&page=${page}` : ''}`;
-    const response = await fetchApi(url);
-    const $ = loadCheerio(await response.text());
-    return this.parseNovelCards($);
+    const url =
+      page === 1
+        ? `${this.site}/?${query}`
+        : `${this.site}/page/${page}/?${query}`;
+    const html = await this.fetchHtml(url, { search: true });
+    return this.parseNovelCards(loadCheerio(html));
   }
 
   private async parseChapterListPage(
@@ -132,8 +152,10 @@ class NovelIdPlugin implements Plugin.PagePlugin {
     novelPath: string,
   ): Promise<Plugin.SourceNovel & { totalPages: number }> {
     const path = this.absolutePath(novelPath) ?? novelPath;
-    const response = await fetchApi(new URL(path, this.site).href);
-    const $ = loadCheerio(await response.text());
+    const html = await this.fetchHtml(new URL(path, this.site).href, {
+      notFoundCode: PluginError.NovelNotFound,
+    });
+    const $ = loadCheerio(html);
 
     const name = $('.detail-title').first().text().trim() || 'Untitled';
     const coverStyle = $('.detail-top').attr('style') ?? '';
@@ -206,18 +228,23 @@ class NovelIdPlugin implements Plugin.PagePlugin {
 
   async parseChapter(chapterPath: string): Promise<string> {
     const path = this.absolutePath(chapterPath) ?? chapterPath;
-    const response = await fetchApi(new URL(path, this.site).href);
-    const $ = loadCheerio(await response.text());
+    const url = new URL(path, this.site).href;
+    const html = await this.fetchHtml(url, {
+      notFoundCode: PluginError.ChapterNotFound,
+    });
+    const $ = loadCheerio(html);
     const content = $('.watch-chapter-detail').first();
 
     if (!content.length) {
-      throw new Error(
-        'NovelID: isi chapter tidak ditemukan (.watch-chapter-detail).',
-      );
+      throw createPluginError(PluginError.EmptyContent, { url });
     }
 
     content.find('script, style, iframe, .adsbygoogle, ins').remove();
-    return content.html()?.trim() ?? '';
+    const chapterText = content.html()?.trim() ?? '';
+    if (!chapterText) {
+      throw createPluginError(PluginError.EmptyContent, { url });
+    }
+    return chapterText;
   }
 
   resolveUrl = (path: string): string => new URL(path, this.site).href;
