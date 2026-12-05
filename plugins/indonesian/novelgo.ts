@@ -18,12 +18,12 @@ type NoveilsChapterItem = {
   permalink: string;
 };
 
-class NovelGoPlugin implements Plugin.PagePlugin {
+class NovelGoPlugin implements Plugin.PluginBase {
   id = 'novelgo.id';
   name = 'NovelGo';
   icon = 'src/id/novelgo/icon.png';
   site = 'https://novelgo.id/';
-  version = '1.0.0';
+  version = '1.0.1';
 
   private toAbsoluteUrl(path: string): string {
     if (/^https?:\/\//i.test(path)) return path;
@@ -85,19 +85,30 @@ class NovelGoPlugin implements Plugin.PagePlugin {
 
   private decodeText(raw: string): string {
     if (!raw) return '';
-    return parseHTML(`<span>${raw}</span>`)('span').text().trim();
+    return raw
+      .replace(/&#(\d+);/g, (_, code) =>
+        String.fromCharCode(parseInt(code, 10)),
+      )
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      )
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#039;|&apos;/g, "'")
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&ndash;/g, '–')
+      .replace(/&mdash;/g, '—')
+      .trim();
   }
 
-  private async fetchChapterPage(
+  private async fetchAllChapters(
     category: string,
-    page: string,
-    perpage: string,
   ): Promise<Plugin.ChapterItem[]> {
     const apiUrl =
       `${this.site}wp-json/noveils/v1/chapters` +
-      `?paged=${encodeURIComponent(page)}` +
-      `&perpage=${encodeURIComponent(perpage)}` +
-      `&category=${encodeURIComponent(category)}`;
+      `?paged=1&perpage=-1&category=${encodeURIComponent(category)}`;
 
     const res = await fetchApi(apiUrl);
     const text = await res.text();
@@ -113,17 +124,13 @@ class NovelGoPlugin implements Plugin.PagePlugin {
 
     if (!Array.isArray(items)) return [];
 
-    const pageNum = Math.max(1, parseInt(page, 10) || 1);
-    const perPageNum = Math.max(1, parseInt(perpage, 10) || 50);
-
     return (items as NoveilsChapterItem[])
       .filter(item => item && item.permalink && item.post_title)
       .map((item, idx) => ({
         name: this.decodeText(item.post_title),
         path: this.toPath(item.permalink),
         releaseTime: item.post_date?.trim() || undefined,
-        chapterNumber: (pageNum - 1) * perPageNum + idx + 1,
-        page,
+        chapterNumber: idx + 1,
       }));
   }
 
@@ -153,9 +160,7 @@ class NovelGoPlugin implements Plugin.PagePlugin {
     return this.parseNovelCards(parseHTML(html));
   }
 
-  async parseNovel(
-    novelPath: string,
-  ): Promise<Plugin.SourceNovel & { totalPages: number }> {
+  async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
     const path = this.toPath(novelPath);
     const url = this.toAbsoluteUrl(path);
     const html = await this.fetchHtml(url, {
@@ -200,13 +205,8 @@ class NovelGoPlugin implements Plugin.PagePlugin {
     const wrapper = $('.noveils-chapters-wrapper').first();
     const category =
       wrapper.attr('data-id') || path.replace(/^novel\//, '').replace(/\/+$/, '');
-    const perpage = wrapper.attr('data-perpage') || '50';
-    const totalPages = Math.max(1, $('#js-select-pagination option').length);
 
-    let chapters: Plugin.ChapterItem[] = [];
-    if (category) {
-      chapters = await this.fetchChapterPage(category, '1', perpage);
-    }
+    const chapters = category ? await this.fetchAllChapters(category) : [];
 
     return {
       path,
@@ -218,27 +218,6 @@ class NovelGoPlugin implements Plugin.PagePlugin {
       summary: summary || undefined,
       rating: Number.isFinite(ratingVal) && ratingVal > 0 ? ratingVal : undefined,
       chapters,
-      totalPages,
-    };
-  }
-
-  async parsePage(novelPath: string, page: string): Promise<Plugin.SourcePage> {
-    const path = this.toPath(novelPath);
-    const url = this.toAbsoluteUrl(path);
-    const html = await this.fetchHtml(url, {
-      notFoundCode: PluginError.NovelNotFound,
-    });
-    const $ = parseHTML(html);
-
-    const wrapper = $('.noveils-chapters-wrapper').first();
-    const category =
-      wrapper.attr('data-id') || path.replace(/^novel\//, '').replace(/\/+$/, '');
-    const perpage = wrapper.attr('data-perpage') || '50';
-
-    return {
-      chapters: category
-        ? await this.fetchChapterPage(category, page, perpage)
-        : [],
     };
   }
 
