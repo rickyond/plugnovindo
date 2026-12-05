@@ -29,6 +29,7 @@ https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plug
 
 | Sumber | Situs | Plugin ID | Versi | Catatan |
 | --- | --- | --- | --- | --- |
+| **Baca Light Novel** | [bacalightnovel.co](https://bacalightnovel.co/) | `bacalightnovel` | `1.1.14` | LightNovelWP + deteksi Cloudflare agar prompt WebView muncul |
 | **Grensia** | [grensia.blogspot.com](https://grensia.blogspot.com/) | `grensia` | `1.0.1` | Blogspot light novel Indonesia |
 | **IndoWebNovel** | [indowebnovel.id](https://indowebnovel.id/) | `IDWN.id` | `1.3.2` | Light novel & web novel terjemahan |
 | **MeioNovel** | [meionovels.com](https://meionovels.com/) | `meionovel` | `3.0.1` | Diperbaiki agar session & token daftar/isi chapter berjalan lancar |
