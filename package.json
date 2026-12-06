@@ -4,7 +4,7 @@
   "description": "Personal LNReader plugins repository (Indonesian & custom sources)",
   "type": "module",
   "scripts": {
-    "build:compile": "npx tsc --project tsconfig.production.json",
+    "build:compile": "npm run typecheck && npx tsc --project tsconfig.production.json",
     "build:manifest": "node ./scripts/build-plugin-manifest.js",
     "build:full": "npm run build:compile && npm run build:manifest",
     "typecheck": "npx tsc --noEmit",
