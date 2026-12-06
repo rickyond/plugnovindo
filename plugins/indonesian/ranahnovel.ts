@@ -22,12 +22,15 @@ const SORT_URLS: Record<string, string> = {
   completed: '/completed',
 };
 
+/** Collapses the source's stray newlines and repeated spaces. */
+const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
+
 class RanahNovelPlugin implements Plugin.PluginBase {
   id = 'ranahnovel';
   name = 'RanahNovel';
   icon = 'src/id/ranahnovel/icon.png';
   site = `${SITE}/`;
-  version = '1.0.0';
+  version = '1.0.1';
 
   private async fetchHtml(
     url: string,
@@ -104,7 +107,9 @@ class RanahNovelPlugin implements Plugin.PluginBase {
       $('.meta-item').each((_, el) => {
         const item = $(el);
         if (item.find('.meta-label').text().trim() === label) {
-          out = item.clone().find('.meta-label').remove().end().text().trim();
+          out = collapse(
+            item.clone().find('.meta-label').remove().end().text(),
+          );
         }
       });
       return out;
@@ -133,10 +138,11 @@ class RanahNovelPlugin implements Plugin.PluginBase {
 
     return {
       path,
-      name: $('h1').first().text().trim() || $('.novel-title').text().trim(),
+      name:
+        collapse($('h1').first().text()) || collapse($('.novel-title').text()),
       cover: cover?.startsWith('/') ? `${SITE}${cover}` : cover,
       author: metaValue('Author') || undefined,
-      summary: $('#tab-about').first().text().trim() || undefined,
+      summary: collapse($('#tab-about').first().text()) || undefined,
       genres:
         $('.novel-genre-tags .tag')
           .map((_, el) => $(el).text().trim())
@@ -177,7 +183,7 @@ class RanahNovelPlugin implements Plugin.PluginBase {
         if (seen.has(key)) return;
         seen.add(key);
         found.push({
-          name: $(el).text().trim() || `Chapter ${chapterNo}`,
+          name: collapse($(el).text()) || `Chapter ${chapterNo}`,
           path: key,
           chapterNumber: chapterNo,
         });
