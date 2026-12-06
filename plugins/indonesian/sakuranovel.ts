@@ -25,7 +25,7 @@ class SakuraNovel implements Plugin.PluginBase {
   name = 'SakuraNovel';
   icon = 'src/id/sakuranovel/icon.png';
   site = 'https://sakuranovel.id/';
-  version = '1.0.5';
+  version = '1.0.6';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,
@@ -285,7 +285,7 @@ class SakuraNovel implements Plugin.PluginBase {
     searchTerm: string,
     page: number,
   ): Promise<Plugin.NovelItem[]> {
-    const url = `${this.site}page/${page}/?s=${searchTerm}`;
+    const url = `${this.site}page/${page}/?s=${encodeURIComponent(searchTerm.trim())}`;
     const body = await this.fetchHtml(url, { search: true });
 
     const loadedCheerio = parseHTML(body);
