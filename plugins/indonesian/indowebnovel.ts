@@ -11,7 +11,7 @@ class IndoWebNovel implements Plugin.PluginBase {
   name = 'IndoWebNovel';
   icon = 'src/id/indowebnovel/icon.png';
   site = 'https://indowebnovel.id/';
-  version = '1.3.4';
+  version = '1.3.5';
 
   private headers = {
     'User-Agent':
@@ -402,7 +402,8 @@ class IndoWebNovel implements Plugin.PluginBase {
     link += `&order=${this.filters.sort.value}`;
     link += this.filters.lang.value.map(i => `&country[]=${i}`).join('');
     */
-    const link = this.site + `page/${page}/?s=${searchTerm}`;
+    const link =
+      this.site + `page/${page}/?s=${encodeURIComponent(searchTerm.trim())}`;
     const body = await this.fetchPage(link);
 
     const loadedCheerio = parseHTML(body);
