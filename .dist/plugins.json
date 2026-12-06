@@ -1,0 +1,110 @@
+[
+	{
+		"id": "archtranslation",
+		"name": "Archives Novel",
+		"site": "https://archtranslation.com/",
+		"lang": "Bahasa Indonesia",
+		"version": "1.0.0",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/archtranslation.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/archtranslation/icon.png"
+	},
+	{
+		"id": "bacalightnovel",
+		"name": "Baca Light Novel",
+		"site": "https://bacalightnovel.co/",
+		"lang": "Bahasa Indonesia",
+		"version": "1.1.16",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/bacalightnovel.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/bacalightnovel/icon.png"
+	},
+	{
+		"id": "grensia",
+		"name": "Grensia",
+		"site": "https://grensia.blogspot.com/",
+		"lang": "Bahasa Indonesia",
+		"version": "1.0.4",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/grensia.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/grensia/icon.png"
+	},
+	{
+		"id": "IDWN.id",
+		"name": "IndoWebNovel",
+		"site": "https://indowebnovel.id/",
+		"lang": "Bahasa Indonesia",
+		"version": "1.3.5",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/indowebnovel.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/indowebnovel/icon.png"
+	},
+	{
+		"id": "meionovel",
+		"name": "MeioNovel",
+		"site": "https://meionovels.com/",
+		"lang": "Bahasa Indonesia",
+		"version": "3.0.2",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/meionovel.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/meionovel/icon.png"
+	},
+	{
+		"id": "novelgo.id",
+		"name": "NovelGo",
+		"site": "https://novelgo.id/",
+		"lang": "Bahasa Indonesia",
+		"version": "1.0.2",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/novelgo.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/novelgo/icon.png"
+	},
+	{
+		"id": "novelId",
+		"name": "NovelID",
+		"site": "https://novelid.org",
+		"lang": "Bahasa Indonesia",
+		"version": "1.0.4",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/novelId.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/novelId/icon.png"
+	},
+	{
+		"id": "novelringan.com",
+		"name": "NovelRingan",
+		"site": "https://novelringan.com/",
+		"lang": "Bahasa Indonesia",
+		"version": "1.1.6",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/novelringan.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/novelringan/icon.png"
+	},
+	{
+		"id": "novelterjemahanindo",
+		"name": "NovelTerjemahanIndo",
+		"site": "https://www.novelterjemahanindo.com/",
+		"lang": "Bahasa Indonesia",
+		"version": "1.0.1",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/novelterjemahanindo.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/novelterjemahanindo/icon.png"
+	},
+	{
+		"id": "ranahnovel",
+		"name": "RanahNovel",
+		"site": "https://ranahnovel.com/",
+		"lang": "Bahasa Indonesia",
+		"version": "1.0.1",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/ranahnovel.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/ranahnovel/icon.png"
+	},
+	{
+		"id": "sakura.id",
+		"name": "SakuraNovel",
+		"site": "https://sakuranovel.id/",
+		"lang": "Bahasa Indonesia",
+		"version": "1.0.6",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/sakuranovel.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/sakuranovel/icon.png"
+	},
+	{
+		"id": "wbnovel",
+		"name": "WBNovel",
+		"site": "https://wbnovel.com/",
+		"lang": "Bahasa Indonesia",
+		"version": "2.4.3",
+		"url": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.js/src/plugins/indonesian/wbnovel.js",
+		"iconUrl": "https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/public/static/src/id/wbnovel/icon.png"
+	}
+]
