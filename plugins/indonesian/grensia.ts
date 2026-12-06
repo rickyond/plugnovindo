@@ -1,5 +1,6 @@
 import { load as parseHTML } from 'cheerio';
 import { fetchApi } from '@libs/fetch';
+import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 
@@ -274,12 +275,15 @@ class GrensiaPlugin implements Plugin.PluginBase {
   }
 
   async parseChapter(chapterPath: string): Promise<string> {
-    const body = await (await fetchApi(BASE + chapterPath)).text();
+    const url = BASE + chapterPath;
+    const body = await (await fetchApi(url)).text();
     const $ = parseHTML(body);
-    $(
-      '.post-body script, .post-body style, .post-body ins, .post-body iframe, .post-body a[name="more"]',
-    ).remove();
-    return $('.post-body').first().html() || '';
+    const content = $('.post-body').first();
+    if (!content.length) return '';
+    return sanitizeContent($, content, {
+      baseUrl: url,
+      remove: 'a[name="more"]',
+    });
   }
 
   async searchNovels(

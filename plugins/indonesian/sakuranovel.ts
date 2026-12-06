@@ -1,5 +1,6 @@
 import { CheerioAPI, load as parseHTML } from 'cheerio';
 import { fetchApi } from '@libs/fetch';
+import { sanitizeContent, sanitizeHtml } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import {
@@ -123,9 +124,7 @@ class SakuraNovel implements Plugin.PluginBase {
       showLatestNovels,
     }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
-    const sort = showLatestNovels
-      ? 'update'
-      : filters?.sort?.value || 'rating';
+    const sort = showLatestNovels ? 'update' : filters?.sort?.value || 'rating';
     let link = `${this.site}advanced-search/page/${page}/?title&author&yearx`;
     link += `&status=${filters?.status?.value || ''}`;
     link += `&type=${filters?.type?.value || ''}`;
@@ -237,7 +236,9 @@ class SakuraNovel implements Plugin.PluginBase {
       const content = loadedCheerio(selector).first();
       if (!content.length) continue;
       content.find(`p:contains('${PROMO_TEXT}')`).remove();
-      const chapterText = (content.html() || '').trim();
+      const chapterText = sanitizeContent(loadedCheerio, content, {
+        baseUrl: url,
+      });
       if (chapterText) return chapterText;
     }
 
@@ -250,7 +251,7 @@ class SakuraNovel implements Plugin.PluginBase {
       })
       .get()
       .join('');
-    if (paragraphs.trim()) return paragraphs;
+    if (paragraphs.trim()) return sanitizeHtml(paragraphs, { baseUrl: url });
 
     // Tier 3 (last resort): the body is the first non-empty sibling between the top and bottom chapter navigation. Its wrapper class rotates, and an empty anti-scrape decoy div can sit in between.
     const legacy = loadedCheerio('.entry-pagination')
@@ -271,7 +272,9 @@ class SakuraNovel implements Plugin.PluginBase {
       !legacyInner.find('img').length
     )
       legacy.find(`.${legacyInnerClass.split(' ')[0]}`).remove();
-    const legacyText = (legacy.html() || '').trim();
+    const legacyText = sanitizeContent(loadedCheerio, legacy, {
+      baseUrl: url,
+    });
     if (!legacyText) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }

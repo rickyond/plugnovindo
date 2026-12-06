@@ -1,6 +1,7 @@
 import { load } from 'cheerio';
 import { Parser } from 'htmlparser2';
 import { fetchApi } from '@libs/fetch';
+import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { NovelStatus } from '@libs/novelStatus';
 import { Filters, FilterTypes } from '@libs/filterInputs';
@@ -419,44 +420,15 @@ class BacaLightNovelPlugin implements Plugin.PluginBase {
       throw createPluginError(PluginError.EmptyContent, { url: pageUrl });
     }
 
-    content.find('script, style, noscript').remove();
     content.find('img').each((_, el) => {
       const img = $(el);
-      let src = img.attr('src');
-      if (!src || src.startsWith('data:')) {
-        src = img.attr('data-lazy-src') || img.attr('data-src') || src;
-      }
-      if (!src) return;
-      if (!/^[a-z][a-z\d+.-]*:/i.test(src)) {
-        try {
-          src = new URL(src, pageUrl).href;
-        } catch {
-          return;
-        }
-      }
-      img.attr('src', src);
+      const src = img.attr('src');
+      if (src && !src.startsWith('data:')) return;
+      const lazy = img.attr('data-lazy-src') || img.attr('data-src');
+      if (lazy) img.attr('src', lazy);
     });
 
-    content.find('*').each((_, el) => {
-      const node = $(el);
-      for (const name of Object.keys(el.attribs)) {
-        if (/^on/i.test(name)) {
-          node.removeAttr(name);
-        } else if (name === 'href' || name === 'src') {
-          const value = el.attribs[name]
-            .split('')
-            .filter(c => c.charCodeAt(0) > 32)
-            .join('')
-            .toLowerCase();
-          if (
-            /^(javascript|vbscript):/.test(value) ||
-            (value.startsWith('data:') && !value.startsWith('data:image/'))
-          ) {
-            node.removeAttr(name);
-          }
-        }
-      }
-    });
+    sanitizeContent($, content, { baseUrl: pageUrl });
 
     const blocks: string[] = [];
     content.find('p, img').each((_, el) => {

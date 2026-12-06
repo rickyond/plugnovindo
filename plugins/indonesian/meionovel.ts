@@ -1,5 +1,6 @@
 import { CheerioAPI, load as parseHTML } from 'cheerio';
 import { fetchApi } from '@libs/fetch';
+import { sanitizeHtml } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { NovelStatus } from '@libs/novelStatus';
 import { Filters, FilterTypes } from '@libs/filterInputs';
@@ -428,7 +429,7 @@ class MeioNovel implements Plugin.PagePlugin {
     if (!content.trim()) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }
-    return content;
+    return sanitizeHtml(content, { baseUrl: url });
   }
 
   async searchNovels(

@@ -1,5 +1,6 @@
 import { CheerioAPI, load as parseHTML } from 'cheerio';
 import { fetchApi } from '@libs/fetch';
+import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import {
@@ -101,9 +102,7 @@ class NovelRingan implements Plugin.PluginBase {
       showLatestNovels,
     }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
-    const sort = showLatestNovels
-      ? 'update'
-      : filters?.sort?.value || 'update';
+    const sort = showLatestNovels ? 'update' : filters?.sort?.value || 'update';
     const hasCustomFilters =
       Boolean(filters?.status?.value) ||
       Boolean(filters?.type?.value?.length) ||
@@ -123,7 +122,9 @@ class NovelRingan implements Plugin.PluginBase {
       if (filters?.type?.value?.length)
         link += filters.type.value.map((i: string) => `&type[]=${i}`).join('');
       if (filters?.genre?.value?.length)
-        link += filters.genre.value.map((i: string) => `&genre[]=${i}`).join('');
+        link += filters.genre.value
+          .map((i: string) => `&genre[]=${i}`)
+          .join('');
     }
 
     const body = await this.fetchHtml(link);
@@ -147,7 +148,9 @@ class NovelRingan implements Plugin.PluginBase {
 
     const novel: Plugin.SourceNovel = {
       path: novelPath,
-      name: (styletag[0] || loadedCheerio('.entry-title').text()).trim() || 'Untitled',
+      name:
+        (styletag[0] || loadedCheerio('.entry-title').text()).trim() ||
+        'Untitled',
       author: styletag[1],
       summary: loadedCheerio('.maininfo > span > p').first().text().trim(),
       chapters: [],
@@ -211,7 +214,10 @@ class NovelRingan implements Plugin.PluginBase {
       loadedCheerio(el).replaceWith(encoded ? decodeBase64Utf8(encoded) : '');
     });
 
-    const chapterText = (content.html() || '').trim();
+    const chapterText = sanitizeContent(loadedCheerio, content, {
+      baseUrl: url,
+      remove: '.nrln',
+    });
     if (!chapterText) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }

@@ -1,6 +1,7 @@
 import { Cheerio, CheerioAPI, load as parseHTML } from 'cheerio';
 import { AnyNode } from 'domhandler';
 import { fetchApi } from '@libs/fetch';
+import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { NovelStatus } from '@libs/novelStatus';
 import { Filters, FilterTypes } from '@libs/filterInputs';
@@ -374,82 +375,10 @@ class IndoWebNovel implements Plugin.PluginBase {
       );
     }
 
-    // Drop hidden elements (audio payloads, overlay containers): they are
-    // never visible story content in a static reader. Match complete zero
-    // values only: a prefix match would delete visible elements styled
-    // e.g. `opacity: 0.5` or `font-size: 0.9em`, but accept every spelling
-    // of zero (`0`, `0.0`, `0%`, `0pt`, `0vw`). The boolean `hidden`
-    // attribute hides too, and must go here: the empty-attribute cleanup
-    // below would otherwise strip it and reveal the element.
-    chapter.find('[hidden]').remove();
-    chapter.find('[style]').each((_, el) => {
-      const style = loadedCheerio(el).attr('style') || '';
-      if (
-        /display\s*:\s*none|visibility\s*:\s*hidden|(?:opacity|font-size)\s*:\s*0*\.?0+(?:[a-z]+|%)?(?=\s*(?:;|$|!))/i.test(
-          style,
-        )
-      ) {
-        loadedCheerio(el).remove();
-      }
-    });
-
-    // Second line of defence for anything shaped like markup that slipped
-    // through the escape above: unwrap every element that is not a genuine
-    // content tag, keeping its text, and drop any remaining attribute whose
-    // name is not a valid XML name. Serialized bogus attributes are not
-    // valid XHTML (e.g. an attribute name starting with `&` or ending in
-    // `!`), which breaks the app's EPUB export.
-    const contentTags =
-      'a, abbr, b, big, blockquote, br, center, cite, code, dd, del, dfn, ' +
-      'div, dl, dt, em, figcaption, figure, font, h1, h2, h3, h4, h5, h6, hr, ' +
-      'i, img, ins, kbd, li, mark, ol, p, pre, q, s, samp, small, source, ' +
-      'span, strike, strong, sub, sup, table, tbody, td, tfoot, th, thead, ' +
-      'tr, tt, u, ul, var, wbr';
-    let rogue = chapter.find('*').not(contentTags);
-    while (rogue.length) {
-      rogue.each((_, el) => {
-        const node = loadedCheerio(el);
-        node.replaceWith(node.html() || '');
-      });
-      rogue = chapter.find('*').not(contentTags);
-    }
-
-    // Drop empty decoy divs: the site plants text-empty `<div>`s with
-    // rotating random-token classes between paragraphs, and stripped ad
-    // containers leave nested empty shells behind. An empty div renders
-    // nothing, but keep any div holding real children (images, line breaks)
-    // so no reader content is lost. Walk innermost-first so newly emptied
-    // parents are dropped in the same pass. This runs after the unwrap
-    // above because unwrapping can empty out a div.
-    const divs = chapter.find('div').toArray().reverse();
-    for (const div of divs) {
-      const node = loadedCheerio(div);
-      if (!node.children().length && !node.text().trim()) node.remove();
-    }
-    chapter.find('*').each((_, el) => {
-      const attribs = el.attribs || {};
-      Object.keys(attribs).forEach(name => {
-        // Drop attributes with invalid XML names, and attributes with
-        // empty values: downstream serializers emit those bare, which is
-        // not well-formed XML (e.g. a valueless `data-*` reader widget
-        // attribute). An empty attribute value carries no information.
-        if (
-          attribs[name] === '' ||
-          !/^[A-Za-z_:][A-Za-z0-9_.:-]*$/.test(name)
-        ) {
-          loadedCheerio(el).removeAttr(name);
-        }
-      });
-    });
-
-    // XML 1.0 forbids C0 control characters other than tab, line feed and
-    // carriage return; the HTML parser keeps them, and one stray control
-    // character makes the whole chapter invalid XHTML for EPUB export.
-    const chapterText = (chapter.html() || '').replace(
-      // eslint-disable-next-line no-control-regex
-      /[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g,
-      '',
-    );
+    // Shared sanitization: hidden elements, rogue tags, decoy divs, unsafe
+    // attributes and invalid XML characters are all removed here
+    // (see @libs/sanitize).
+    const chapterText = sanitizeContent(loadedCheerio, chapter);
     if (!hasContent(chapter)) {
       throw Object.assign(
         new Error(

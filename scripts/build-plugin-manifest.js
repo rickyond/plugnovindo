@@ -184,4 +184,6 @@ fs.writeFileSync(
 </svg>\n`,
 );
 
-console.log(`\nGenerated ${jsonPath} & ${jsonMinPath} (${totalPlugins} plugin)`);
+console.log(
+  `\nGenerated ${jsonPath} & ${jsonMinPath} (${totalPlugins} plugin)`,
+);

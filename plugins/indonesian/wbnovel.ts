@@ -1,4 +1,5 @@
 import { fetchApi } from '@libs/fetch';
+import { sanitizeContent } from '@libs/sanitize';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import { Plugin } from '@/types/plugin';
 import { Cheerio, CheerioAPI, load as parseHTML } from 'cheerio';
@@ -133,10 +134,9 @@ class WBNovelPlugin implements Plugin.PluginBase {
 
     $('.post-content_item, .post-content').each((_, el) => {
       const detailName = $(el).find('h5').text().trim();
-      const detail =
-        $(el).find('.summary-content').length
-          ? $(el).find('.summary-content')
-          : $(el).find('.summary_content');
+      const detail = $(el).find('.summary-content').length
+        ? $(el).find('.summary-content')
+        : $(el).find('.summary_content');
 
       switch (detailName) {
         case 'Genre(s)':
@@ -173,7 +173,8 @@ class WBNovelPlugin implements Plugin.PluginBase {
               ? NovelStatus.Ongoing
               : statusText.includes('completed') || statusText.includes('tamat')
                 ? NovelStatus.Completed
-                : statusText.includes('hiatus') || statusText.includes('on hold')
+                : statusText.includes('hiatus') ||
+                    statusText.includes('on hold')
                   ? NovelStatus.OnHiatus
                   : statusText.includes('canceled')
                     ? NovelStatus.Cancelled
@@ -318,8 +319,10 @@ class WBNovelPlugin implements Plugin.PluginBase {
       content = $('.c-blog-post > div > div:nth-child(2)');
     }
 
-    content.find('script, style, ins, noscript, .code-block, .ads').remove();
-    const html = (content.html() || '').trim();
+    const html = sanitizeContent($, content, {
+      baseUrl: url,
+      remove: '.code-block, .ads',
+    });
     if (!html) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }

@@ -1,5 +1,6 @@
 import { CheerioAPI, load as parseHTML } from 'cheerio';
 import { fetchApi } from '@libs/fetch';
+import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import { NovelStatus } from '@libs/novelStatus';
@@ -170,8 +171,7 @@ class NovelGoPlugin implements Plugin.PluginBase {
     pageNo: number,
   ): Promise<Plugin.NovelItem[]> {
     const page = Math.max(1, pageNo || 1);
-    const base =
-      page > 1 ? `${this.site}page/${page}/` : `${this.site}`;
+    const base = page > 1 ? `${this.site}page/${page}/` : `${this.site}`;
     const url = `${base}?post_type=novel&s=${encodeURIComponent(searchTerm.trim())}`;
 
     const html = await this.fetchHtml(url, { search: true });
@@ -222,7 +222,8 @@ class NovelGoPlugin implements Plugin.PluginBase {
 
     const wrapper = $('.noveils-chapters-wrapper').first();
     const category =
-      wrapper.attr('data-id') || path.replace(/^novel\//, '').replace(/\/+$/, '');
+      wrapper.attr('data-id') ||
+      path.replace(/^novel\//, '').replace(/\/+$/, '');
 
     const chapters = category ? await this.fetchAllChapters(category) : [];
 
@@ -234,7 +235,8 @@ class NovelGoPlugin implements Plugin.PluginBase {
       genres: genres || undefined,
       status,
       summary: summary || undefined,
-      rating: Number.isFinite(ratingVal) && ratingVal > 0 ? ratingVal : undefined,
+      rating:
+        Number.isFinite(ratingVal) && ratingVal > 0 ? ratingVal : undefined,
       chapters,
     };
   }
@@ -247,9 +249,10 @@ class NovelGoPlugin implements Plugin.PluginBase {
     const $ = parseHTML(html);
 
     const content = $('#chapter-post-content').first();
-    content.find('script, style, ins, noscript, .code-block, .ads').remove();
-
-    const chapterText = (content.html() || '').trim();
+    const chapterText = sanitizeContent($, content, {
+      baseUrl: url,
+      remove: '.code-block, .ads',
+    });
     if (!chapterText) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }

@@ -1,9 +1,14 @@
 import { load as parseHTML } from 'cheerio';
 import { fetchApi } from '@libs/fetch';
+import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import { NovelStatus } from '@libs/novelStatus';
-import { checkResponse, PluginError, createPluginError } from '@libs/pluginError';
+import {
+  checkResponse,
+  PluginError,
+  createPluginError,
+} from '@libs/pluginError';
 
 /**
  * Template plugin Bahasa Indonesia untuk LNReader.
@@ -41,7 +46,9 @@ class ContohNovelPlugin implements Plugin.PluginBase {
       filters,
     }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
-    const sort = showLatestNovels ? 'latest' : filters?.sort?.value || 'popular';
+    const sort = showLatestNovels
+      ? 'latest'
+      : filters?.sort?.value || 'popular';
     const url = `${this.site}/novels?sort=${sort}&page=${pageNo}`;
     const body = await this.fetchHtml(url);
     const $ = parseHTML(body);
@@ -106,9 +113,7 @@ class ContohNovelPlugin implements Plugin.PluginBase {
 
     // Bersihkan elemen iklan/navigasi sebelum mengambil HTML konten
     const content = $('.chapter-content');
-    content.find('script, style, .ads').remove();
-
-    const html = content.html()?.trim() || '';
+    const html = sanitizeContent($, content, { baseUrl: url, remove: '.ads' });
     if (!html) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }

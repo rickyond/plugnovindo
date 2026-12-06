@@ -41,7 +41,9 @@ await esbuild.build({
 });
 
 try {
-  const mod = await import(`${pathToFileURL(tmpBundlePath).href}?t=${Date.now()}`);
+  const mod = await import(
+    `${pathToFileURL(tmpBundlePath).href}?t=${Date.now()}`
+  );
   const plugin = mod.default;
 
   if (!plugin || typeof plugin !== 'object') {
@@ -64,7 +66,12 @@ try {
     }
   }
 
-  for (const method of ['popularNovels', 'parseNovel', 'parseChapter', 'searchNovels']) {
+  for (const method of [
+    'popularNovels',
+    'parseNovel',
+    'parseChapter',
+    'searchNovels',
+  ]) {
     if (typeof plugin[method] !== 'function') {
       throw new Error(`Method wajib '${method}' tidak ditemukan.`);
     }

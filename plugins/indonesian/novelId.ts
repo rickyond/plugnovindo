@@ -1,4 +1,5 @@
 import { fetchApi } from '@libs/fetch';
+import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { load as loadCheerio } from 'cheerio';
 import { NovelStatus } from '@libs/novelStatus';
@@ -244,8 +245,10 @@ class NovelIdPlugin implements Plugin.PagePlugin {
       throw createPluginError(PluginError.EmptyContent, { url });
     }
 
-    content.find('script, style, iframe, .adsbygoogle, ins').remove();
-    const chapterText = content.html()?.trim() ?? '';
+    const chapterText = sanitizeContent($, content, {
+      baseUrl: url,
+      remove: '.adsbygoogle',
+    });
     if (!chapterText) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }

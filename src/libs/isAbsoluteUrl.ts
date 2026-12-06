@@ -1,1 +1,1 @@
-export { isUrlAbsolute } from '../lib/utils';
+export { isUrlAbsolute } from './utils';

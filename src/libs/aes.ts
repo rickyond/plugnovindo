@@ -1,1 +1,1 @@
-export { gcm } from '../lib/aes';
+export { gcm } from '@noble/ciphers/aes.js';
