@@ -40,7 +40,7 @@ import {
 class MeioNovel implements Plugin.PagePlugin {
   id = 'meionovel';
   name = 'MeioNovel';
-  version = '3.0.1';
+  version = '3.0.2';
   icon = 'src/id/meionovel/icon.png';
   site = 'https://meionovels.com/';
   private cookies: Record<string, string> = {};
@@ -186,8 +186,8 @@ class MeioNovel implements Plugin.PagePlugin {
   /**
    * The novel page loads its chapter list with `POST /baca/daftar`, using a
    * token embedded in `chapterList(JSON.parse('…'))`. Long lists are split
-   * into pages of 100 (`?page=N`); like the site, each page is one page load
-   * plus one list request.
+   * into pages of 100 (`params.page`); fetchAllChapters walks every page so
+   * the reader gets the complete list in one go.
    */
   private async fetchChapterList(
     html: string,
@@ -256,6 +256,48 @@ class MeioNovel implements Plugin.PagePlugin {
       }
     });
     return { chapters, totalPages };
+  }
+
+  /**
+   * Fetches every page of the chapter list and merges them into one flat
+   * list, so the reader shows all chapters at once instead of splitting them
+   * across pages. Novels whose list is not paginated return the full list on
+   * every page, so the loop stops as soon as a page adds no new chapters.
+   */
+  private async fetchAllChapters(
+    html: string,
+    pageUrl: string,
+    novelPath: string,
+  ): Promise<Plugin.ChapterItem[]> {
+    const chapters: Plugin.ChapterItem[] = [];
+    const seen = new Set<string>();
+
+    for (let page = 1; page <= 100; page++) {
+      let list: { chapters: Plugin.ChapterItem[] };
+      try {
+        list = await this.fetchChapterList(
+          html,
+          pageUrl,
+          novelPath,
+          String(page),
+        );
+      } catch (error) {
+        // A token can expire mid-loop; keep what was collected so far.
+        if (chapters.length) break;
+        throw error;
+      }
+
+      let added = 0;
+      for (const chapter of list.chapters) {
+        if (seen.has(chapter.path)) continue;
+        seen.add(chapter.path);
+        chapters.push({ ...chapter, page: undefined });
+        added++;
+      }
+      if (added === 0 || list.chapters.length < 100) break;
+    }
+
+    return chapters;
   }
 
   async parsePage(novelPath: string, page: string): Promise<Plugin.SourcePage> {
@@ -380,9 +422,10 @@ class MeioNovel implements Plugin.PagePlugin {
       if (count) novel.ratingCount = count;
     }
 
-    const list = await this.fetchChapterList(html, url, path, '1');
-    novel.chapters = list.chapters;
-    novel.totalPages = list.totalPages;
+    const list = await this.fetchAllChapters(html, url, path);
+    novel.chapters = list;
+    // Every chapter is returned up front, so the app needs no pagination.
+    novel.totalPages = 1;
     return novel;
   }
 

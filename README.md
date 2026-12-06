@@ -33,7 +33,7 @@ https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plug
 | **Baca Light Novel** | [bacalightnovel.co](https://bacalightnovel.co/) | `bacalightnovel` | `1.1.16` | LightNovelWP + cover Data URI & header Referer untuk Cloudflare WebView |
 | **Grensia** | [grensia.blogspot.com](https://grensia.blogspot.com/) | `grensia` | `1.0.3` | Blogspot light novel Indonesia + filter urutan & tipe (LN/WN/Oneshoot) |
 | **IndoWebNovel** | [indowebnovel.id](https://indowebnovel.id/) | `IDWN.id` | `1.3.4` | Light novel & web novel + filter author, tahun, status, tipe, negara, urutan, & 36 genre |
-| **MeioNovel** | [meionovels.com](https://meionovels.com/) | `meionovel` | `3.0.1` | Diperbaiki agar session & token daftar/isi chapter berjalan lancar + filter lengkap |
+| **MeioNovel** | [meionovels.com](https://meionovels.com/) | `meionovel` | `3.0.2` | Session & token daftar/isi chapter + semua chapter dimuat sekaligus (tanpa paginasi) |
 | **NovelGo** | [novelgo.id](https://novelgo.id/) | `novelgo.id` | `1.0.2` | Filter status, tipe, urutan, & 36 genre + memuat seluruh chapter sekaligus |
 | **NovelID** | [novelid.org](https://novelid.org) | `novelId` | `1.0.4` | Perbaikan judul kartu, pagination `/genre//page/N/`, & filter genre/kategori |
 | **NovelRingan** | [novelringan.com](https://novelringan.com/) | `novelringan.com` | `1.1.6` | Fix cover terbalik & warna bergeser (`&flip&hue=120`), optimasi `/series/`, & 61 genre |
