@@ -10,6 +10,13 @@ import {
 
 const SITE = 'https://www.novelterjemahanindo.com';
 const FEED = `${SITE}/feeds/posts/summary?alt=json`;
+const LABEL_FEED = `${SITE}/feeds/posts/summary/-/`;
+// Blog labels that index posts rather than name a series.
+const INDEX_LABEL_RE =
+  /^(daftar|promo|kode|list|tiktok|informasi|reedem|redeem)\b|^full version$/i;
+// Labels are written as "Baca Novel X", "Novel X", "Read X Lengkap", ...
+const LABEL_PREFIX_RE = /^\s*(baca\s+novel|baca|read\s+novel|read|novel)\s+/i;
+const LABEL_SUFFIX_RE = /\s+(lengkap|full|novel)\s*$/i;
 // The default posts feed is capped at 20 entries per request.
 const FEED_PAGE_SIZE = 20;
 // A search feed (`q=…`) accepts up to ~150 entries per request; asking for
@@ -34,7 +41,7 @@ class NovelTerjemahanIndoPlugin implements Plugin.PluginBase {
   name = 'NovelTerjemahanIndo';
   icon = 'src/id/novelterjemahanindo/icon.png';
   site = `${SITE}/`;
-  version = '1.0.1';
+  version = '1.0.2';
 
   private async fetchFeed(url: string): Promise<FeedEntry[]> {
     const res = await fetchApi(url);
@@ -51,12 +58,26 @@ class NovelTerjemahanIndoPlugin implements Plugin.PluginBase {
   // Post titles look like "Series ~ Bab 12", "Series Bab 21 - Bab 30",
   // "I'm Quadrillionaire Bab Lengkap" or "Update Bab 100 Gerald Crawford".
   private seriesName(title: string): string {
-    return title
+    let name = title
       .replace(/^Update\s*Bab\s*\d+\s*/i, '')
       .replace(/\s*~\s*Bab[\s\d\-–.]*.*$/i, '')
-      .replace(/\s+Bab\s*(\d+(\s*[-–]\s*\d+)?|Lengkap)\b.*$/i, '')
-      .replace(/\s+Update$/i, '')
-      .trim();
+      .replace(/\s+Bab\s*(\d+(\s*[-–]\s*\d+)?|Lengkap)\b.*$/i, '');
+    let previous: string;
+    do {
+      previous = name;
+      name = name.replace(
+        /\s*(?:[~-]+\s*|[~-]?\s*(?:tamat|end|update)\s*)$/i,
+        '',
+      );
+    } while (name !== previous);
+    return name.trim();
+  }
+
+  private labelName(label: string): string {
+    return (
+      label.replace(LABEL_PREFIX_RE, '').replace(LABEL_SUFFIX_RE, '').trim() ||
+      label
+    );
   }
 
   private chapterNumberOf(title: string): number | undefined {
@@ -135,17 +156,47 @@ class NovelTerjemahanIndoPlugin implements Plugin.PluginBase {
     }
 
     // The blog labels every series; append those the recent posts missed.
-    for (const category of await this.fetchCategories()) {
-      const key = this.normalize(category);
-      if (!seen.has(key)) {
-        seen.set(key, {
-          name: category,
-          path: encodeURIComponent(category),
-        });
+    // Labels are an alias soup ("Baca Novel Charlie Wade", "Harvey", "Novel
+    // Harvey York"), so keep the label as the path for `parseNovel` to resolve
+    // and use its cleaned form as the display name.
+    for (const label of await this.fetchCategories()) {
+      if (INDEX_LABEL_RE.test(label)) continue;
+      const name = this.labelName(label);
+      const key = this.normalize(name);
+      if (!this.coversLabel(seen, key)) {
+        seen.set(key, { name, path: encodeURIComponent(label) });
       }
     }
 
     return [...seen.values()];
+  }
+
+  // Skips alias labels that resolve to a series already listed, e.g. "Harvey"
+  // next to "Harvey York's Rise To Power" or "Birth" next to "Birth of Demonic
+  // Sword".
+  // ponytail: labels that name a character instead of the series ("Charlie
+  // Wade") still show up as a second row for the same novel. Add lazy
+  // label-feed resolution here if that turns into a real complaint (~95 extra
+  // requests, ~20s).
+  private coversLabel(
+    seen: Map<string, Plugin.NovelItem>,
+    key: string,
+  ): boolean {
+    for (const existing of seen.keys()) {
+      if (existing === key) return true;
+      const [short, long] =
+        existing.length <= key.length ? [existing, key] : [key, existing];
+      if (short.length >= 4 && (long.startsWith(short) || long.endsWith(short)))
+        return true;
+      if (short.length >= 6 && long.includes(short)) return true;
+    }
+    return false;
+  }
+
+  private async labelEntries(label: string): Promise<FeedEntry[]> {
+    const url = `${LABEL_FEED}${encodeURIComponent(label)}?alt=json`;
+    const entries = await this.feedPages(url, 20);
+    return entries.filter(entry => /bab/i.test(entry.title?.$t || ''));
   }
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
@@ -154,9 +205,14 @@ class NovelTerjemahanIndoPlugin implements Plugin.PluginBase {
 
     const url = `${FEED}&q=${encodeURIComponent(series)}`;
     const entries = await this.feedPages(url, 100, SEARCH_PAGE_SIZE);
-    const matching = entries.filter(
+    let matching = entries.filter(
       entry => this.normalize(this.seriesName(entry.title?.$t || '')) === key,
     );
+    // Labels name aliases that never appear in post titles, so fall back to the
+    // posts the label itself collects.
+    if (!matching.length) {
+      matching = await this.labelEntries(series);
+    }
 
     const chapters: Plugin.ChapterItem[] = [];
     for (const entry of matching) {
@@ -177,10 +233,29 @@ class NovelTerjemahanIndoPlugin implements Plugin.PluginBase {
 
     return {
       path: novelPath,
-      name: series,
+      name: this.dominantName(matching) || this.labelName(series),
       cover,
       chapters,
     };
+  }
+
+  // Alias labels ("Baca Novel Charlie Wade") point at posts titled with the
+  // real series name, so prefer the name that repeats in the chapter titles.
+  private dominantName(entries: FeedEntry[]): string {
+    const counts = new Map<string, { name: string; count: number }>();
+    for (const entry of entries) {
+      const name = this.seriesName(entry.title?.$t || '');
+      if (!name) continue;
+      const key = this.normalize(name);
+      const seen = counts.get(key);
+      if (seen) seen.count += 1;
+      else counts.set(key, { name, count: 1 });
+    }
+    let best: { name: string; count: number } | undefined;
+    for (const candidate of counts.values()) {
+      if (!best || candidate.count > best.count) best = candidate;
+    }
+    return best?.name || '';
   }
 
   async parseChapter(chapterPath: string): Promise<string> {

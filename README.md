@@ -34,13 +34,13 @@ https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plug
 | **Grensia** | [grensia.blogspot.com](https://grensia.blogspot.com/) | `grensia` | `1.0.4` | Blogspot light novel Indonesia + filter urutan & tipe (LN/WN/Oneshoot) + chapter kosong kini dilaporkan sebagai error |
 | **IndoWebNovel** | [indowebnovel.id](https://indowebnovel.id/) | `IDWN.id` | `1.3.5` | Light novel & web novel + filter author, tahun, status, tipe, negara, urutan, & 36 genre |
 | **MeioNovel** | [meionovels.com](https://meionovels.com/) | `meionovel` | `3.0.2` | Session & token daftar/isi chapter + semua chapter dimuat sekaligus (tanpa paginasi) |
-| **NovelGo** | [novelgo.id](https://novelgo.id/) | `novelgo.id` | `1.0.2` | Filter status, tipe, urutan, & 36 genre + memuat seluruh chapter sekaligus |
-| **NovelID** | [novelid.org](https://novelid.org) | `novelId` | `1.0.4` | Perbaikan judul kartu, pagination `/genre//page/N/`, & filter genre/kategori |
+| **NovelGo** | [novelgo.id](https://novelgo.id/) | `novelgo.id` | `1.0.3` | Filter status, tipe, urutan, & 36 genre + memuat seluruh chapter sekaligus; `releaseTime` dinormalisasi ke `YYYY-MM-DD` |
+| **NovelID** | [novelid.org](https://novelid.org) | `novelId` | `1.0.5` | Perbaikan judul kartu, pagination `/genre//page/N/`, & filter genre/kategori; error HTTP chapter list tidak lagi ditelan |
 | **NovelRingan** | [novelringan.com](https://novelringan.com/) | `novelringan.com` | `1.1.6` | Fix cover terbalik & warna bergeser (`&flip&hue=120`), optimasi `/series/`, & 61 genre |
-| **NovelTerjemahanIndo** | [novelterjemahanindo.com](https://www.novelterjemahanindo.com/) | `novelterjemahanindo` | `1.0.1` | Blogspot bab per post, dikelompokkan per series dari feed Blogger (~185 series) + daftar chapter panjang tidak lagi terpotong |
+| **NovelTerjemahanIndo** | [novelterjemahanindo.com](https://www.novelterjemahanindo.com/) | `novelterjemahanindo` | `1.0.2` | Blogspot bab per post, dikelompokkan per series dari feed Blogger (~185 series) + daftar chapter panjang tidak lagi terpotong; label alias ("Baca Novel X") di-resolve lewat feed label |
 | **RanahNovel** | [ranahnovel.com](https://ranahnovel.com/) | `ranahnovel` | `1.0.1` | Portal novel terjemahan gratis tanpa koin + genre/sort, daftar chapter lengkap, & judul/author dirapikan |
 | **SakuraNovel** | [sakuranovel.id](https://sakuranovel.id/) | `sakura.id` | `1.0.6` | Deteksi Cloudflare WebView, cover Data URI, filter lengkap, & tab Latest |
-| **WBNovel** | [wbnovel.com](https://wbnovel.com/) | `wbnovel` | `2.4.3` | Madara web novel Indonesia + fix filter status Completed & filter lengkap |
+| **WBNovel** | [wbnovel.com](https://wbnovel.com/) | `wbnovel` | `2.4.4` | Madara web novel Indonesia + fix filter status Completed & filter lengkap; tanggal chapter tidak diisi tanggal hari ini saat kosong |
 
 ---
 
