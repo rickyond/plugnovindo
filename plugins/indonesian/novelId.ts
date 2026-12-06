@@ -19,7 +19,7 @@ class NovelIdPlugin implements Plugin.PagePlugin {
   name = 'NovelID';
   icon = 'src/id/novelId/icon.png';
   site = SITE;
-  version = '1.0.4';
+  version = '1.0.5';
 
   private async fetchHtml(
     url: string,
@@ -129,8 +129,8 @@ class NovelIdPlugin implements Plugin.PagePlugin {
   ): Promise<Plugin.ChapterItem[]> {
     const url = new URL(novelPath, this.site);
     url.searchParams.set('page', page);
-    const response = await fetchApi(url.href);
-    const $ = loadCheerio(await response.text());
+    const html = await this.fetchHtml(url.href);
+    const $ = loadCheerio(html);
     const chapters: Plugin.ChapterItem[] = [];
 
     $('.episodes-info-a-item').each((_, element) => {
@@ -147,7 +147,6 @@ class NovelIdPlugin implements Plugin.PagePlugin {
         chapterNumber: Number.isFinite(chapterNumber)
           ? chapterNumber
           : undefined,
-        releaseTime: '',
       });
     });
 

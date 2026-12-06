@@ -24,7 +24,7 @@ class NovelGoPlugin implements Plugin.PluginBase {
   name = 'NovelGo';
   icon = 'src/id/novelgo/icon.png';
   site = 'https://novelgo.id/';
-  version = '1.0.2';
+  version = '1.0.3';
 
   private toAbsoluteUrl(path: string): string {
     if (/^https?:\/\//i.test(path)) return path;
@@ -104,6 +104,16 @@ class NovelGoPlugin implements Plugin.PluginBase {
       .trim();
   }
 
+  private toIsoDate(raw: string | undefined): string | undefined {
+    if (!raw) return undefined;
+    const date = new Date(raw);
+    if (Number.isNaN(date.getTime())) return undefined;
+    // Format from local parts so "July 27, 2019" stays on the 27th in UTC+7.
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+  }
+
   private async fetchAllChapters(
     category: string,
   ): Promise<Plugin.ChapterItem[]> {
@@ -130,7 +140,7 @@ class NovelGoPlugin implements Plugin.PluginBase {
       .map((item, idx) => ({
         name: this.decodeText(item.post_title),
         path: this.toPath(item.permalink),
-        releaseTime: item.post_date?.trim() || undefined,
+        releaseTime: this.toIsoDate(item.post_date),
         chapterNumber: idx + 1,
       }));
   }

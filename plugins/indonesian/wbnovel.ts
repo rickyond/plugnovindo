@@ -27,7 +27,7 @@ class WBNovelPlugin implements Plugin.PluginBase {
   name = 'WBNovel';
   icon = 'src/id/wbnovel/icon.png';
   site = 'https://wbnovel.com/';
-  version = '2.4.3';
+  version = '2.4.4';
 
   private dateCache = new Map<string, string>();
 
@@ -239,7 +239,6 @@ class WBNovelPlugin implements Plugin.PluginBase {
       $ = parseHTML(chapterHtml);
     }
 
-    const defaultDate = dayjs().format('YYYY-MM-DD');
     const parseChapterEl = (element: AnyNode): Plugin.ChapterItem | null => {
       const $el = $(element);
       const $a = $el.find('a');
@@ -254,7 +253,7 @@ class WBNovelPlugin implements Plugin.PluginBase {
       }
 
       const rawDate = $el.find('span.chapter-release-date').text().trim();
-      const releaseDate = rawDate ? this.parseDate(rawDate) : defaultDate;
+      const releaseDate = rawDate ? this.parseDate(rawDate) : null;
 
       return {
         name: chapterName,
@@ -349,8 +348,8 @@ class WBNovelPlugin implements Plugin.PluginBase {
     const timeAgoInt = parseInt(timeAgo, 10);
 
     if (!timeAgo) {
-      this.dateCache.set(date, date);
-      return date;
+      this.dateCache.set(date, '');
+      return '';
     }
 
     let result: string;
@@ -370,7 +369,7 @@ class WBNovelPlugin implements Plugin.PluginBase {
       result = dayJSDate.subtract(timeAgoInt, 'year').format('YYYY-MM-DD');
     } else {
       const parsed = dayjs(date);
-      result = parsed.isValid() ? parsed.format('YYYY-MM-DD') : date;
+      result = parsed.isValid() ? parsed.format('YYYY-MM-DD') : '';
     }
 
     this.dateCache.set(date, result);

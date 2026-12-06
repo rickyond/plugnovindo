@@ -24,7 +24,11 @@ if (!fs.existsSync(absPluginPath)) {
 }
 
 const repoRoot = process.cwd();
-const tmpBundlePath = path.join(repoRoot, '.js', '.test-bundle.mjs');
+const tmpBundlePath = path.join(
+  repoRoot,
+  '.js',
+  `.test-bundle-${process.pid}.mjs`,
+);
 fs.mkdirSync(path.dirname(tmpBundlePath), { recursive: true });
 
 await esbuild.build({
