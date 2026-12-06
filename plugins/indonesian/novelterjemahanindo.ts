@@ -10,8 +10,12 @@ import {
 
 const SITE = 'https://www.novelterjemahanindo.com';
 const FEED = `${SITE}/feeds/posts/summary?alt=json`;
-// Blogger caps the feed at 20 entries per request regardless of max-results.
-const MAX_RESULTS = 20;
+// The default posts feed is capped at 20 entries per request.
+const FEED_PAGE_SIZE = 20;
+// A search feed (`q=…`) accepts up to ~150 entries per request; asking for
+// more silently falls back to a smaller page. Page through in chunks of this
+// size so long series are not cut off after the first few hundred posts.
+const SEARCH_PAGE_SIZE = 150;
 
 type FeedEntry = {
   title?: { $t?: string };
@@ -30,7 +34,7 @@ class NovelTerjemahanIndoPlugin implements Plugin.PluginBase {
   name = 'NovelTerjemahanIndo';
   icon = 'src/id/novelterjemahanindo/icon.png';
   site = `${SITE}/`;
-  version = '1.0.0';
+  version = '1.0.1';
 
   private async fetchFeed(url: string): Promise<FeedEntry[]> {
     const res = await fetchApi(url);
@@ -74,15 +78,19 @@ class NovelTerjemahanIndoPlugin implements Plugin.PluginBase {
     return text.toLowerCase().replace(/[^a-z0-9]+/g, '');
   }
 
-  private async feedPages(url: string, maxPages = 4): Promise<FeedEntry[]> {
+  private async feedPages(
+    url: string,
+    maxPages = 100,
+    pageSize = FEED_PAGE_SIZE,
+  ): Promise<FeedEntry[]> {
     const entries: FeedEntry[] = [];
     for (let i = 0; i < maxPages; i++) {
-      const start = i * MAX_RESULTS + 1;
+      const start = i * pageSize + 1;
       const sep = url.includes('?') ? '&' : '?';
-      const pageUrl = `${url}${sep}max-results=${MAX_RESULTS}&start-index=${start}`;
+      const pageUrl = `${url}${sep}max-results=${pageSize}&start-index=${start}`;
       const page = await this.fetchFeed(pageUrl);
       entries.push(...page);
-      if (page.length < MAX_RESULTS) break;
+      if (page.length < pageSize) break;
     }
     return entries;
   }
@@ -145,7 +153,7 @@ class NovelTerjemahanIndoPlugin implements Plugin.PluginBase {
     const key = this.normalize(series);
 
     const url = `${FEED}&q=${encodeURIComponent(series)}`;
-    const entries = await this.feedPages(url, 30);
+    const entries = await this.feedPages(url, 100, SEARCH_PAGE_SIZE);
     const matching = entries.filter(
       entry => this.normalize(this.seriesName(entry.title?.$t || '')) === key,
     );
@@ -203,7 +211,7 @@ class NovelTerjemahanIndoPlugin implements Plugin.PluginBase {
     if (pageNo > 1) return [];
 
     const entries = await this.fetchFeed(
-      `${FEED}&q=${encodeURIComponent(searchTerm)}&max-results=${MAX_RESULTS}`,
+      `${FEED}&q=${encodeURIComponent(searchTerm)}&max-results=${SEARCH_PAGE_SIZE}`,
     );
     const term = this.normalize(searchTerm);
     const seen = new Map<string, Plugin.NovelItem>();
