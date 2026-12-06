@@ -29,6 +29,7 @@ https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plug
 
 | Sumber | Situs | Plugin ID | Versi | Catatan |
 | --- | --- | --- | --- | --- |
+| **Archives Novel** | [archtranslation.com](https://archtranslation.com/) | `archtranslation` | `1.0.0` | Komunitas LN Jepang & webnovel KR/CN via REST API, lengkap dengan volume, rating, & info asal/format |
 | **Baca Light Novel** | [bacalightnovel.co](https://bacalightnovel.co/) | `bacalightnovel` | `1.1.16` | LightNovelWP + cover Data URI & header Referer untuk Cloudflare WebView |
 | **Grensia** | [grensia.blogspot.com](https://grensia.blogspot.com/) | `grensia` | `1.0.3` | Blogspot light novel Indonesia + filter urutan & tipe (LN/WN/Oneshoot) |
 | **IndoWebNovel** | [indowebnovel.id](https://indowebnovel.id/) | `IDWN.id` | `1.3.4` | Light novel & web novel + filter author, tahun, status, tipe, negara, urutan, & 36 genre |
@@ -36,6 +37,8 @@ https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plug
 | **NovelGo** | [novelgo.id](https://novelgo.id/) | `novelgo.id` | `1.0.2` | Filter status, tipe, urutan, & 36 genre + memuat seluruh chapter sekaligus |
 | **NovelID** | [novelid.org](https://novelid.org) | `novelId` | `1.0.4` | Perbaikan judul kartu, pagination `/genre//page/N/`, & filter genre/kategori |
 | **NovelRingan** | [novelringan.com](https://novelringan.com/) | `novelringan.com` | `1.1.6` | Fix cover terbalik & warna bergeser (`&flip&hue=120`), optimasi `/series/`, & 61 genre |
+| **NovelTerjemahanIndo** | [novelterjemahanindo.com](https://www.novelterjemahanindo.com/) | `novelterjemahanindo` | `1.0.0` | Blogspot bab per post, dikelompokkan per series dari feed Blogger (~185 series) |
+| **RanahNovel** | [ranahnovel.com](https://ranahnovel.com/) | `ranahnovel` | `1.0.0` | Portal novel terjemahan gratis tanpa koin + genre/sort & daftar chapter lengkap |
 | **SakuraNovel** | [sakuranovel.id](https://sakuranovel.id/) | `sakura.id` | `1.0.5` | Deteksi Cloudflare WebView, cover Data URI, filter lengkap, & tab Latest |
 | **WBNovel** | [wbnovel.com](https://wbnovel.com/) | `wbnovel` | `2.4.3` | Madara web novel Indonesia + fix filter status Completed & filter lengkap |
 
