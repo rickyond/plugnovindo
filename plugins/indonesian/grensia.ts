@@ -3,6 +3,7 @@ import { fetchApi } from '@libs/fetch';
 import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
+import { PluginError, createPluginError } from '@libs/pluginError';
 
 const BASE = 'https://grensia.blogspot.com';
 const SEARCH_PAGE_SIZE = 150;
@@ -133,7 +134,7 @@ class GrensiaPlugin implements Plugin.PluginBase {
   name = 'Grensia';
   icon = 'src/id/grensia/icon.png';
   site = `${BASE}/`;
-  version = '1.0.3';
+  version = '1.0.4';
 
   filters = {
     sort: {
@@ -279,11 +280,17 @@ class GrensiaPlugin implements Plugin.PluginBase {
     const body = await (await fetchApi(url)).text();
     const $ = parseHTML(body);
     const content = $('.post-body').first();
-    if (!content.length) return '';
-    return sanitizeContent($, content, {
+    if (!content.length) {
+      throw createPluginError(PluginError.EmptyContent, { url });
+    }
+    const html = sanitizeContent($, content, {
       baseUrl: url,
       remove: 'a[name="more"]',
     });
+    if (!html) {
+      throw createPluginError(PluginError.EmptyContent, { url });
+    }
+    return html;
   }
 
   async searchNovels(
