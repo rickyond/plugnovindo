@@ -38,7 +38,10 @@ https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plug
 | **NovelGratis**      | [novelgratis.com](https://novelgratis.com/)         | `novelgratis`     | `1.0.0`  | 273 novel terjemahan gratis tanpa koin: filter genre/status/sort, daftar chapter dipaginasi, & `releaseTime` `YYYY-MM-DD`           |
 | **NovelID**          | [novelid.org](https://novelid.org)                  | `novelId`         | `1.0.6`  | Perbaikan cover detail (nama file ber-tanda kurung), judul kartu, pagination `/genre//page/N/`, & filter genre/kategori             |
 | **NovelRingan**      | [novelringan.com](https://novelringan.com/)         | `novelringan.com` | `1.1.8`  | `parsePage` untuk novel lama tanpa chapter, WebView fallback saat Cloudflare menolak, retry 429/5xx, cover `&flip&hue=120`, & 61 genre |
+| **Soafp Translation** | [soafp.com](https://soafp.com/)                    | `soafp.com`       | `1.0.0`  | Daftar & pencarian via WP REST; daftar chapter dari halaman novel, isi chapter dibersihkan dari blok iklan; filter urutan          |
 | **RanahNovel**       | [ranahnovel.com](https://ranahnovel.com/)           | `ranahnovel`      | `1.0.2`  | Portal novel terjemahan gratis tanpa koin + genre/sort, daftar chapter lengkap, & deteksi bab tanpa terjemahan                      |
+| **Kaori Translation** | [kaoritranslation.blogspot.com](https://kaoritranslation.blogspot.com/) | `kaoritranslation.blogspot.com` | `1.0.0` | Seri dari kartu post homepage; metadata novel dari post indeks (genre, author, sinopsis), chapter dari anchor "Chapter N" di body |
+| **Kaito Novel**      | [zerokaito.blogspot.com](https://zerokaito.blogspot.com/) | `zerokaito.blogspot.com` | `1.0.0` | Daftar & pencarian via Blogger JSON Feed per label; daftar chapter per label (urutan terlama), cover dari thumbnail feed |
 | **SakuraNovel**      | [sakuranovel.id](https://sakuranovel.id/)           | `sakura.id`       | `1.0.7`  | Isi chapter via WP REST (tembus Cloudflare), cover Data URI, filter lengkap, & tab Latest                                           |
 | **WBNovel**          | [wbnovel.com](https://wbnovel.com/)                 | `wbnovel`         | `2.4.4`  | Madara web novel Indonesia + fix filter status Completed & filter lengkap; tanggal chapter tidak diisi tanggal hari ini saat kosong |
 | **Wattpad**          | [wattpad.com](https://www.wattpad.com/)             | `wattpad`         | `1.0.0`  | Cerita Bahasa Indonesia via API publik v3 (`language=20`): filter 22 kategori, pencarian, & isi chapter langsung (termasuk gambar)  |
@@ -58,6 +61,9 @@ Perilaku berikut berasal dari situsnya, bukan bug plugin:
 | `novelId`        | Daftar chapter dipaginasi; plugin memuat semua halaman, jadi novel panjang butuh beberapa permintaan.                                                                                                                          |
 | `ranahnovel`     | Sebagian bab masih berstatus "belum punya terjemahan AI" → `No readable content was found`. Sebagian entri daftar chapter juga sudah 404 di situs (data lama).                                                                 |
 | `novelringan`    | Umpan "update" kadang memuat judul yang belum punya bab, sehingga daftar chapter kosong sampai situs menerbitkan bab pertama. Saat Cloudflare menolak request, plugin mencoba lewat WebView (butuh **Open in WebView** sekali bila belum pernah; cookie dari WebView dipakai ulang oleh request berikutnya). |
+| `soafp.com` | Situs berbahasa Inggris (terjemahan Jepang→Inggris). Plugin memakai User-Agent desktop karena challenge JS menolak UA Android bawaan plugin; filter urutan hanya Terbaru/Judul A-Z/ID (grid situs memakai AJAX nonce yang tidak bisa direproduksi dari aplikasi). |
+| `kaoritranslation.blogspot.com` | Homepage hanya memuat ±20 post terbaru, jadi seri lama tidak muncul di daftar sumber; pencarian tetap menemukan seri via feed. Daftar chapter hanya dari anchor "Chapter N" di body post indeks. |
+| `zerokaito.blogspot.com` | Status novel selalu `Ongoing` (situs tidak mempublikasikan status selesai); cover seri diambil dari thumbnail post terbaru label. |
 
 ---
 
