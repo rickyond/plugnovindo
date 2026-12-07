@@ -1,5 +1,5 @@
 import { CheerioAPI, load as parseHTML } from 'cheerio';
-import { fetchApi } from '@libs/fetch';
+import * as fetchLib from '@libs/fetch';
 import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
@@ -10,6 +10,8 @@ import {
   createPluginError,
   type PluginErrorCode,
 } from '@libs/pluginError';
+
+const { fetchApi } = fetchLib;
 
 const base64Chars =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -42,7 +44,7 @@ class NovelRingan implements Plugin.PluginBase {
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png';
   site = 'https://novelringan.com/';
-  version = '1.1.6';
+  version = '1.1.7';
   coverUriPrefix = 'https://i0.wp.com/novelringan.com/wp-content/uploads/';
 
   private resolveCover(sxrx?: string): string | undefined {
@@ -64,11 +66,78 @@ class NovelRingan implements Plugin.PluginBase {
     url: string,
     options?: { search?: boolean; notFoundCode?: PluginErrorCode },
   ): Promise<string> {
-    const result = await fetchApi(url);
-    const body = await result.text();
-    assertNoChallenge(body, url, result.url);
-    checkResponse(result, options);
-    return body;
+    let retried = false;
+
+    for (;;) {
+      try {
+        const result = await fetchApi(url);
+        const body = await result.text();
+        assertNoChallenge(body, url, result.url);
+        checkResponse(result, options);
+        return body;
+      } catch (error) {
+        const code = (error as { code?: PluginErrorCode }).code;
+        const status = (error as { status?: number }).status;
+
+        // The site intermittently answers 429/5xx under load.
+        const transient =
+          code === PluginError.RateLimited ||
+          (status !== undefined && status >= 500);
+        if (!retried && transient) {
+          retried = true;
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          continue;
+        }
+
+        // Cloudflare keeps the page behind an interactive check; only the
+        // app's WebView can pass it, and it shares the cookies afterwards.
+        // A challenge page surfaces as Captcha, a hard 403 as Cloudflare.
+        if (code === PluginError.Captcha || code === PluginError.Cloudflare) {
+          const html = await this.fetchViaWebview(url);
+          if (html) {
+            assertNoChallenge(html, url, url);
+            return html;
+          }
+        }
+
+        throw error;
+      }
+    }
+  }
+
+  private async fetchViaWebview(url: string): Promise<string | undefined> {
+    const viaWebview = (
+      fetchLib as {
+        fetchViaWebview?: (
+          url: string,
+          options?: {
+            waitForSelector?: string;
+            timeoutMs?: number;
+            settleMs?: number;
+          },
+        ) => Promise<{ ok: boolean; html: string }>;
+      }
+    ).fetchViaWebview;
+    if (typeof viaWebview !== 'function') return undefined;
+
+    try {
+      const result = await viaWebview(url, {
+        waitForSelector: 'article',
+        timeoutMs: 20000,
+        settleMs: 1500,
+      });
+      return result.ok && result.html ? result.html : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Paths stored by older plugin versions can be absolute or miss the
+   * `series/` prefix; normalise both before requesting.
+   */
+  private normalizePath(path: string): string {
+    return path.replace(/^https?:\/\/[^/]+/i, '').replace(/^\/+/, '');
   }
 
   parseNovels(loadedCheerio: CheerioAPI) {
@@ -133,9 +202,30 @@ class NovelRingan implements Plugin.PluginBase {
   }
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    const body = await this.fetchHtml(this.site + novelPath, {
-      notFoundCode: PluginError.NovelNotFound,
-    });
+    let path = this.normalizePath(novelPath);
+    const slug = path.replace(/\/+$/, '').split('/').pop();
+
+    let body: string;
+    try {
+      body = await this.fetchHtml(this.site + path, {
+        notFoundCode: PluginError.NovelNotFound,
+      });
+    } catch (error) {
+      // Old saved entries may point at the bare slug instead of `series/<slug>/`.
+      const fallback = slug ? `series/${slug}/` : '';
+      if (
+        (error as { code?: PluginErrorCode }).code !==
+          PluginError.NovelNotFound ||
+        !fallback ||
+        fallback === path
+      ) {
+        throw error;
+      }
+      path = fallback;
+      body = await this.fetchHtml(this.site + path, {
+        notFoundCode: PluginError.NovelNotFound,
+      });
+    }
 
     const loadedCheerio = parseHTML(body);
 
@@ -147,7 +237,7 @@ class NovelRingan implements Plugin.PluginBase {
     );
 
     const novel: Plugin.SourceNovel = {
-      path: novelPath,
+      path,
       name:
         (styletag[0] || loadedCheerio('.entry-title').text()).trim() ||
         'Untitled',
@@ -194,7 +284,7 @@ class NovelRingan implements Plugin.PluginBase {
   }
 
   async parseChapter(chapterPath: string): Promise<string> {
-    const url = this.site + chapterPath;
+    const url = this.site + this.normalizePath(chapterPath);
     const body = await this.fetchHtml(url, {
       notFoundCode: PluginError.ChapterNotFound,
     });

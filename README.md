@@ -37,7 +37,7 @@ https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plug
 | **NovelGo**          | [novelgo.id](https://novelgo.id/)                   | `novelgo.id`      | `1.0.4`  | Filter status, tipe, urutan, & 36 genre + memuat seluruh chapter sekaligus; cover detail aman untuk nama file ber-tanda kurung      |
 | **NovelGratis**      | [novelgratis.com](https://novelgratis.com/)         | `novelgratis`     | `1.0.0`  | 273 novel terjemahan gratis tanpa koin: filter genre/status/sort, daftar chapter dipaginasi, & `releaseTime` `YYYY-MM-DD`           |
 | **NovelID**          | [novelid.org](https://novelid.org)                  | `novelId`         | `1.0.6`  | Perbaikan cover detail (nama file ber-tanda kurung), judul kartu, pagination `/genre//page/N/`, & filter genre/kategori             |
-| **NovelRingan**      | [novelringan.com](https://novelringan.com/)         | `novelringan.com` | `1.1.6`  | Fix cover terbalik & warna bergeser (`&flip&hue=120`), optimasi `/series/`, & 61 genre                                              |
+| **NovelRingan**      | [novelringan.com](https://novelringan.com/)         | `novelringan.com` | `1.1.7`  | WebView fallback saat Cloudflare menolak, retry 429/5xx, path lama dinormalkan, cover `&flip&hue=120`, & 61 genre                   |
 | **RanahNovel**       | [ranahnovel.com](https://ranahnovel.com/)           | `ranahnovel`      | `1.0.2`  | Portal novel terjemahan gratis tanpa koin + genre/sort, daftar chapter lengkap, & deteksi bab tanpa terjemahan                      |
 | **SakuraNovel**      | [sakuranovel.id](https://sakuranovel.id/)           | `sakura.id`       | `1.0.7`  | Isi chapter via WP REST (tembus Cloudflare), cover Data URI, filter lengkap, & tab Latest                                           |
 | **WBNovel**          | [wbnovel.com](https://wbnovel.com/)                 | `wbnovel`         | `2.4.4`  | Madara web novel Indonesia + fix filter status Completed & filter lengkap; tanggal chapter tidak diisi tanggal hari ini saat kosong |
@@ -57,7 +57,7 @@ Perilaku berikut berasal dari situsnya, bukan bug plugin:
 | `wattpad`        | Filter kategori selalu memakai `hot`; kombinasi `new` + kategori dibalas kosong oleh API Wattpad. Pencarian dibatasi 1.500 cerita pertama.                                                                                     |
 | `novelId`        | Daftar chapter dipaginasi; plugin memuat semua halaman, jadi novel panjang butuh beberapa permintaan.                                                                                                                          |
 | `ranahnovel`     | Sebagian bab masih berstatus "belum punya terjemahan AI" → `No readable content was found`. Sebagian entri daftar chapter juga sudah 404 di situs (data lama).                                                                 |
-| `novelringan`    | Umpan "update" kadang memuat judul yang belum punya bab, sehingga daftar chapter kosong sampai situs menerbitkan bab pertama.                                                                                                  |
+| `novelringan`    | Umpan "update" kadang memuat judul yang belum punya bab, sehingga daftar chapter kosong sampai situs menerbitkan bab pertama. Saat Cloudflare menolak request, plugin mencoba lewat WebView (butuh **Open in WebView** sekali bila belum pernah). |
 
 ---
 
