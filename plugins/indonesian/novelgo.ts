@@ -24,7 +24,7 @@ class NovelGoPlugin implements Plugin.PluginBase {
   name = 'NovelGo';
   icon = 'src/id/novelgo/icon.png';
   site = 'https://novelgo.id/';
-  version = '1.0.3';
+  version = '1.0.4';
 
   private toAbsoluteUrl(path: string): string {
     if (/^https?:\/\//i.test(path)) return path;
@@ -36,6 +36,16 @@ class NovelGoPlugin implements Plugin.PluginBase {
     return href
       .replace(/^https?:\/\/(?:www\.)?novelgo\.id\//i, '')
       .replace(/^\/+/, '');
+  }
+
+  /** Reads `background-image: url(...)`, greedy so filenames with "(...)" survive. */
+  private styleCover(style: string): string | undefined {
+    return (
+      style
+        .match(/url\(([\s\S]*)\)/i)?.[1]
+        ?.trim()
+        .replace(/^['"]|['"]$/g, '') || undefined
+    );
   }
 
   private async fetchHtml(
@@ -65,11 +75,8 @@ class NovelGoPlugin implements Plugin.PluginBase {
       seen.add(path);
 
       const style = card.find('.novel-item-img').attr('style') || '';
-      const coverMatch = style.match(
-        /background-image\s*:\s*url\((['"]?)(.*?)\1\)/i,
-      );
       const cover =
-        coverMatch?.[2] ||
+        this.styleCover(style) ||
         card.find('img').attr('data-src') ||
         card.find('img').attr('src') ||
         undefined;
@@ -197,9 +204,7 @@ class NovelGoPlugin implements Plugin.PluginBase {
     const $ = parseHTML(html);
 
     const coverStyle = $('.novel-thumbnail').first().attr('style') || '';
-    const coverMatch = coverStyle.match(
-      /background-image\s*:\s*url\((['"]?)(.*?)\1\)/i,
-    );
+    const cover = this.styleCover(coverStyle);
 
     const statusText = $('.noveils-current-status').text().trim().toLowerCase();
     const status = statusText.includes('ongoing')
@@ -240,7 +245,7 @@ class NovelGoPlugin implements Plugin.PluginBase {
     return {
       path,
       name: $('.novel-title').first().text().trim() || 'Untitled',
-      cover: coverMatch?.[2] || undefined,
+      cover: cover || undefined,
       author: author || undefined,
       genres: genres || undefined,
       status,

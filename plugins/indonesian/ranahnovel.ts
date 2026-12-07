@@ -30,7 +30,7 @@ class RanahNovelPlugin implements Plugin.PluginBase {
   name = 'RanahNovel';
   icon = 'src/id/ranahnovel/icon.png';
   site = `${SITE}/`;
-  version = '1.0.1';
+  version = '1.0.2';
 
   private async fetchHtml(
     url: string,
@@ -214,7 +214,7 @@ class RanahNovelPlugin implements Plugin.PluginBase {
     }
 
     const chapterText = sanitizeContent($, content, { baseUrl: url });
-    if (!chapterText) {
+    if (!chapterText || /belum punya terjemahan AI/i.test(chapterText)) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }
     return chapterText;
