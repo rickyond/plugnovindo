@@ -25,7 +25,7 @@ class SakuraNovel implements Plugin.PluginBase {
   name = 'SakuraNovel';
   icon = 'src/id/sakuranovel/icon.png';
   site = 'https://sakuranovel.id/';
-  version = '1.0.6';
+  version = '1.0.7';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,
@@ -90,6 +90,31 @@ class SakuraNovel implements Plugin.PluginBase {
     assertNoChallenge(body, url, result.url);
     checkResponse(result, options);
     return body;
+  }
+
+  /**
+   * Chapter pages sit behind a Cloudflare challenge for plain requests, while
+   * the site's own WordPress REST endpoint stays open and serves the same
+   * rendered chapter body.
+   */
+  private async fetchRenderedChapter(
+    slug: string,
+  ): Promise<string | undefined> {
+    let decoded = slug;
+    try {
+      decoded = decodeURIComponent(slug);
+    } catch {
+      // Keep malformed escape sequences as-is.
+    }
+    const response = await fetchApi(
+      `${this.site}wp-json/wp/v2/posts?slug=${encodeURIComponent(decoded)}&_fields=content`,
+      { headers: { Accept: 'application/json' } },
+    );
+    if (!response.ok) return undefined;
+    const posts = (await response.json()) as {
+      content?: { rendered?: string };
+    }[];
+    return posts[0]?.content?.rendered?.trim() || undefined;
   }
 
   parseNovels(loadedCheerio: CheerioAPI) {
@@ -222,7 +247,29 @@ class SakuraNovel implements Plugin.PluginBase {
   }
 
   async parseChapter(chapterPath: string): Promise<string> {
-    const url = this.site + chapterPath;
+    const url = /^https?:\/\//i.test(chapterPath)
+      ? chapterPath
+      : this.site + chapterPath.replace(/^\/+/, '');
+    const slug = chapterPath
+      .split(/[?#]/)[0]
+      .replace(/\/+$/, '')
+      .split('/')
+      .pop();
+
+    // Chapter pages answer a Cloudflare challenge, so read the body from the
+    // site's REST endpoint first and only fall back to scraping the page.
+    if (slug) {
+      const rendered = await this.fetchRenderedChapter(slug).catch(
+        () => undefined,
+      );
+      if (rendered) {
+        const $ = parseHTML(rendered);
+        $(`p:contains('${PROMO_TEXT}')`).remove();
+        const chapterText = sanitizeContent($, $('body'), { baseUrl: url });
+        if (chapterText) return chapterText;
+      }
+    }
+
     const body = await this.fetchHtml(url, {
       notFoundCode: PluginError.ChapterNotFound,
     });
