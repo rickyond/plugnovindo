@@ -134,10 +134,10 @@ class SoafpPlugin implements Plugin.PluginBase {
     // ponytail: REST exposes genre/tag IDs only; names resolved in one batch.
     const [genreList, tagList] = await Promise.all([
       this.fetchJson<Array<{ id: number; name: string }>>(
-        `${SITE}/wp-json/wp/v2/genres?per_page=100&_fields=id,name`,
+        `${SITE}/wp-json/wp/v2/genres?per_page=100&include=${(novel.genres || []).join(',')}&_fields=id,name`,
       ).catch(() => [] as Array<{ id: number; name: string }>),
       this.fetchJson<Array<{ id: number; name: string }>>(
-        `${SITE}/wp-json/wp/v2/tags?per_page=100&_fields=id,name`,
+        `${SITE}/wp-json/wp/v2/tags?per_page=100&include=${(novel.tags || []).join(',')}&_fields=id,name`,
       ).catch(() => [] as Array<{ id: number; name: string }>),
     ]);
     const genres = genreList

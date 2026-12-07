@@ -140,18 +140,27 @@ class ZeroKaitoPlugin implements Plugin.PluginBase {
       if (entries.length < PAGE_SIZE) break;
     }
 
-    const chapters: Plugin.ChapterItem[] = [...all].reverse().map(entry => {
-      const name = collapse(entry.title.$t);
-      const num =
-        name.match(/chapter\s*(\d+)/i)?.[1] ||
-        entryPath(entry).match(/chapter-(\d+)/i)?.[1];
-      return {
-        name,
-        path: entryPath(entry),
-        chapterNumber: num ? parseInt(num, 10) : undefined,
-        releaseTime: toDate(entry.published?.$t),
-      };
-    });
+    const seenPaths = new Set<string>();
+    const chapters: Plugin.ChapterItem[] = [...all]
+      .reverse()
+      .filter(entry => {
+        const path = entryPath(entry);
+        if (!path || seenPaths.has(path)) return false;
+        seenPaths.add(path);
+        return true;
+      })
+      .map(entry => {
+        const name = collapse(entry.title.$t);
+        const num =
+          name.match(/chapter\s*(\d+)/i)?.[1] ||
+          entryPath(entry).match(/chapter-(\d+)/i)?.[1];
+        return {
+          name,
+          path: entryPath(entry),
+          chapterNumber: num ? parseInt(num, 10) : undefined,
+          releaseTime: toDate(entry.published?.$t),
+        };
+      });
 
     const cover =
       all[0]?.media$thumbnail?.url || $('img').first().attr('src') || '';

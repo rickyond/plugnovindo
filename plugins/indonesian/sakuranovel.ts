@@ -1,4 +1,5 @@
 import { CheerioAPI, load as parseHTML } from 'cheerio';
+import * as fetchLib from '@libs/fetch';
 import { fetchApi } from '@libs/fetch';
 import { sanitizeContent, sanitizeHtml } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
@@ -25,7 +26,7 @@ class SakuraNovel implements Plugin.PluginBase {
   name = 'SakuraNovel';
   icon = 'src/id/sakuranovel/icon.png';
   site = 'https://sakuranovel.id/';
-  version = '1.0.7';
+  version = '1.0.8';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,
@@ -85,11 +86,54 @@ class SakuraNovel implements Plugin.PluginBase {
     url: string,
     options?: { search?: boolean; notFoundCode?: PluginErrorCode },
   ): Promise<string> {
-    const result = await fetchApi(url);
-    const body = await result.text();
-    assertNoChallenge(body, url, result.url);
-    checkResponse(result, options);
-    return body;
+    try {
+      const result = await fetchApi(url);
+      const body = await result.text();
+      assertNoChallenge(body, url, result.url);
+      checkResponse(result, options);
+      return body;
+    } catch (error) {
+      const code = (error as { code?: PluginErrorCode }).code;
+      if (code === PluginError.Captcha || code === PluginError.Cloudflare) {
+        const html = await this.fetchViaWebview(url);
+        if (html) {
+          assertNoChallenge(html, url, url);
+          return html;
+        }
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * ponytail: the WebView never completes an interactive challenge on its own;
+   * once the user passed it once, the app shares those cookies with fetchApi.
+   */
+  private async fetchViaWebview(url: string): Promise<string | undefined> {
+    const viaWebview = (
+      fetchLib as {
+        fetchViaWebview?: (
+          url: string,
+          options?: {
+            waitForSelector?: string;
+            timeoutMs?: number;
+            settleMs?: number;
+          },
+        ) => Promise<{ ok: boolean; html: string }>;
+      }
+    ).fetchViaWebview;
+    if (typeof viaWebview !== 'function') return undefined;
+
+    try {
+      const result = await viaWebview(url, {
+        waitForSelector: '.entry-content, article',
+        timeoutMs: 20000,
+        settleMs: 1500,
+      });
+      return result.ok && result.html ? result.html : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -107,14 +151,22 @@ class SakuraNovel implements Plugin.PluginBase {
       // Keep malformed escape sequences as-is.
     }
     const response = await fetchApi(
-      `${this.site}wp-json/wp/v2/posts?slug=${encodeURIComponent(decoded)}&_fields=content`,
+      `${this.site}wp-json/wp/v2/posts?slug=${encodeURIComponent(decoded)}&_fields=content,excerpt`,
       { headers: { Accept: 'application/json' } },
     );
     if (!response.ok) return undefined;
     const posts = (await response.json()) as {
       content?: { rendered?: string };
+      excerpt?: { rendered?: string };
     }[];
-    return posts[0]?.content?.rendered?.trim() || undefined;
+    const post = posts[0];
+    // The site stores the opening passage in the excerpt; content is empty.
+    // ponytail: excerpt is only the chapter opening; full text needs the page.
+    return (
+      post?.content?.rendered?.trim() ||
+      post?.excerpt?.rendered?.trim() ||
+      undefined
+    );
   }
 
   parseNovels(loadedCheerio: CheerioAPI) {
@@ -256,23 +308,32 @@ class SakuraNovel implements Plugin.PluginBase {
       .split('/')
       .pop();
 
-    // Chapter pages answer a Cloudflare challenge, so read the body from the
-    // site's REST endpoint first and only fall back to scraping the page.
-    if (slug) {
-      const rendered = await this.fetchRenderedChapter(slug).catch(
-        () => undefined,
-      );
-      if (rendered) {
-        const $ = parseHTML(rendered);
-        $(`p:contains('${PROMO_TEXT}')`).remove();
-        const chapterText = sanitizeContent($, $('body'), { baseUrl: url });
-        if (chapterText) return chapterText;
+    // Full chapter lives only on the page itself (REST content is empty;
+    // excerpt is just the opening). Scraping goes through fetchHtml, which
+    // falls back to WebView when Cloudflare blocks the request.
+    let body: string;
+    try {
+      body = await this.fetchHtml(url, {
+        notFoundCode: PluginError.ChapterNotFound,
+      });
+    } catch (error) {
+      const code = (error as { code?: PluginErrorCode }).code;
+      if (
+        slug &&
+        (code === PluginError.Captcha || code === PluginError.Cloudflare)
+      ) {
+        const rendered = await this.fetchRenderedChapter(slug).catch(
+          () => undefined,
+        );
+        if (rendered) {
+          const $ = parseHTML(rendered);
+          $(`p:contains('${PROMO_TEXT}')`).remove();
+          const chapterText = sanitizeContent($, $('body'), { baseUrl: url });
+          if (chapterText) return chapterText;
+        }
       }
+      throw error;
     }
-
-    const body = await this.fetchHtml(url, {
-      notFoundCode: PluginError.ChapterNotFound,
-    });
 
     const loadedCheerio = parseHTML(body);
     // Inline ad blocks (adsbygoogle scripts, <ins> slots, sticky-ad styles) sit inside the chapter body on some layouts.
@@ -322,10 +383,21 @@ class SakuraNovel implements Plugin.PluginBase {
     const legacyText = sanitizeContent(loadedCheerio, legacy, {
       baseUrl: url,
     });
-    if (!legacyText) {
-      throw createPluginError(PluginError.EmptyContent, { url });
+    if (legacyText) return legacyText;
+
+    // Last resort: the REST excerpt (chapter opening) beats an empty error.
+    if (slug) {
+      const rendered = await this.fetchRenderedChapter(slug).catch(
+        () => undefined,
+      );
+      if (rendered) {
+        const $ = parseHTML(rendered);
+        $(`p:contains('${PROMO_TEXT}')`).remove();
+        const chapterText = sanitizeContent($, $('body'), { baseUrl: url });
+        if (chapterText) return chapterText;
+      }
     }
-    return legacyText;
+    throw createPluginError(PluginError.EmptyContent, { url });
   }
 
   async searchNovels(

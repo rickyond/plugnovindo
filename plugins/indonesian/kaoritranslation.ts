@@ -32,7 +32,7 @@ type FeedEntry = {
 
 const feedNovels = (
   entries: FeedEntry[],
-  keyword?: string,
+  _keyword?: string,
 ): Plugin.NovelItem[] => {
   const seen = new Set<string>();
   const items: Plugin.NovelItem[] = [];
@@ -42,13 +42,6 @@ const feedNovels = (
     const name = stripIndexSuffix(label);
     const key = name.toLowerCase();
     if (seen.has(key)) continue;
-    if (
-      keyword &&
-      !name.toLowerCase().includes(keyword.toLowerCase()) &&
-      !label.toLowerCase().includes(keyword.toLowerCase())
-    ) {
-      continue;
-    }
     seen.add(key);
     const href = entry.link.find(l => l.rel === 'alternate')?.href || '';
     items.push({
@@ -154,7 +147,7 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
     const plain = collapse(postBody.text());
     const metaLine = (label: string): string => {
       const re = new RegExp(
-        `${label}:\\s*([^]*?)(?=\\s+(?:Judul Lain|Genre|Author|Artist|Type|Status In COO|Year|Source|Sinopsis):|$)`,
+        `(?:^|\\s)${label}:\\s*([^]*?)(?=\\s+(?:Judul Lain:|Genre:|Author:|Artist:|Type:|Status In COO:|Year:|Source:|Sinopsis:)|$)`,
         'i',
       );
       const m = plain.match(re);
