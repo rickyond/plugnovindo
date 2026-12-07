@@ -9,6 +9,7 @@
     "build:full": "npm run build:compile && npm run build:manifest",
     "typecheck": "npx tsc --noEmit",
     "test:plugin": "node ./scripts/test-plugin.mjs",
+    "test:smoke": "node ./scripts/smoke-test.mjs",
     "serve:dev": "npm run build:full && npx serve -l 3000 --cors",
     "format": "prettier --write \"./**/*.{js,mjs,ts}\"",
     "format:check": "prettier --check \"./**/*.{js,mjs,ts}\""
