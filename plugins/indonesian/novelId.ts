@@ -19,7 +19,7 @@ class NovelIdPlugin implements Plugin.PagePlugin {
   name = 'NovelID';
   icon = 'src/id/novelId/icon.png';
   site = SITE;
-  version = '1.0.5';
+  version = '1.0.6';
 
   private async fetchHtml(
     url: string,
@@ -164,13 +164,14 @@ class NovelIdPlugin implements Plugin.PagePlugin {
 
     const name = $('.detail-title').first().text().trim() || 'Untitled';
     const coverStyle = $('.detail-top').attr('style') ?? '';
-    const coverMatch = coverStyle.match(
-      /background-image\s*:\s*url\((['"]?)(.*?)\1\)/i,
-    );
+    // Greedy up to the last ")" so cover filenames containing "(...)" survive.
+    const coverMatch = coverStyle.match(/url\(([\s\S]*)\)/i);
     const coverFromImage =
       $('.detail-top img').first().attr('data-src') ||
       $('.detail-top img').first().attr('src');
-    const coverRaw = coverMatch?.[2] || coverFromImage;
+    const coverRaw = (coverMatch?.[1] || coverFromImage || '')
+      .trim()
+      .replace(/^['"]|['"]$/g, '');
 
     const author =
       $('.detail-author.web-author')

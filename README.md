@@ -36,12 +36,26 @@ https://raw.githubusercontent.com/rickyond/plugnovindo/plugins/v3.0.0/.dist/plug
 | **MeioNovel**        | [meionovels.com](https://meionovels.com/)           | `meionovel`       | `3.0.2`  | Session & token daftar/isi chapter + semua chapter dimuat sekaligus (tanpa paginasi)                                                |
 | **NovelGo**          | [novelgo.id](https://novelgo.id/)                   | `novelgo.id`      | `1.0.3`  | Filter status, tipe, urutan, & 36 genre + memuat seluruh chapter sekaligus; `releaseTime` dinormalisasi ke `YYYY-MM-DD`             |
 | **NovelGratis**      | [novelgratis.com](https://novelgratis.com/)         | `novelgratis`     | `1.0.0`  | 273 novel terjemahan gratis tanpa koin: filter genre/status/sort, daftar chapter dipaginasi, & `releaseTime` `YYYY-MM-DD`           |
-| **NovelID**          | [novelid.org](https://novelid.org)                  | `novelId`         | `1.0.5`  | Perbaikan judul kartu, pagination `/genre//page/N/`, & filter genre/kategori; error HTTP chapter list tidak lagi ditelan            |
+| **NovelID**          | [novelid.org](https://novelid.org)                  | `novelId`         | `1.0.6`  | Perbaikan cover detail (nama file ber-tanda kurung), judul kartu, pagination `/genre//page/N/`, & filter genre/kategori             |
 | **NovelRingan**      | [novelringan.com](https://novelringan.com/)         | `novelringan.com` | `1.1.6`  | Fix cover terbalik & warna bergeser (`&flip&hue=120`), optimasi `/series/`, & 61 genre                                              |
 | **RanahNovel**       | [ranahnovel.com](https://ranahnovel.com/)           | `ranahnovel`      | `1.0.1`  | Portal novel terjemahan gratis tanpa koin + genre/sort, daftar chapter lengkap, & judul/author dirapikan                            |
 | **SakuraNovel**      | [sakuranovel.id](https://sakuranovel.id/)           | `sakura.id`       | `1.0.6`  | Deteksi Cloudflare WebView, cover Data URI, filter lengkap, & tab Latest                                                            |
 | **WBNovel**          | [wbnovel.com](https://wbnovel.com/)                 | `wbnovel`         | `2.4.4`  | Madara web novel Indonesia + fix filter status Completed & filter lengkap; tanggal chapter tidak diisi tanggal hari ini saat kosong |
 | **Wattpad**          | [wattpad.com](https://www.wattpad.com/)             | `wattpad`         | `1.0.0`  | Cerita Bahasa Indonesia via API publik v3 (`language=20`): filter 22 kategori, pencarian, & isi chapter langsung (termasuk gambar)  |
+
+---
+
+## Batasan yang Sudah Diketahui
+
+Perilaku berikut berasal dari situsnya, bukan bug plugin:
+
+| Plugin           | Batasan                                                                                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `novelgratis`    | Sebagian judul punya bab kosong: halaman hanya berisi "Konten chapter ini belum tersedia" → LNReader menampilkan `No readable content was found`. Pencarian mengembalikan semua hasil sekaligus, jadi halaman 2 selalu kosong. |
+| `sakuranovel`    | Diblokir Cloudflare: buka novel lewat **Open in WebView** sekali, selesaikan verifikasi, lalu kembali ke LNReader.                                                                                                             |
+| `bacalightnovel` | Sama seperti SakuraNovel: butuh verifikasi WebView saat Cloudflare aktif. Cover diambil sebagai Data URI agar tidak ditolak hotlink.                                                                                           |
+| `wattpad`        | Filter kategori selalu memakai `hot`; kombinasi `new` + kategori dibalas kosong oleh API Wattpad. Pencarian dibatasi 1.500 cerita pertama.                                                                                     |
+| `novelId`        | Daftar chapter dipaginasi; plugin memuat semua halaman, jadi novel panjang butuh beberapa permintaan.                                                                                                                          |
 
 ---
 
