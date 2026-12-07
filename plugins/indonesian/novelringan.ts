@@ -44,7 +44,7 @@ class NovelRingan implements Plugin.PluginBase {
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png';
   site = 'https://novelringan.com/';
-  version = '1.1.7';
+  version = '1.1.8';
   coverUriPrefix = 'https://i0.wp.com/novelringan.com/wp-content/uploads/';
 
   private resolveCover(sxrx?: string): string | undefined {
@@ -105,6 +105,10 @@ class NovelRingan implements Plugin.PluginBase {
     }
   }
 
+  /**
+   * ponytail: the WebView never completes an interactive challenge on its own;
+   * once the user passed it once, the app shares those cookies with fetchApi.
+   */
   private async fetchViaWebview(url: string): Promise<string | undefined> {
     const viaWebview = (
       fetchLib as {
@@ -281,6 +285,17 @@ class NovelRingan implements Plugin.PluginBase {
     novel.chapters = chapter.reverse();
 
     return novel;
+  }
+
+  // NovelRingan never paginates its chapter list; LNReader still calls
+  // parsePage for novels stored in the DB with zero chapters. Returning the
+  // full list here lets the app open those (mostly chapter-less) novels
+  // instead of failing with "Unable to load novel".
+  async parsePage(novelPath: string, page: string): Promise<Plugin.SourcePage> {
+    if (page === '1') {
+      return { chapters: (await this.parseNovel(novelPath)).chapters ?? [] };
+    }
+    return { chapters: [] };
   }
 
   async parseChapter(chapterPath: string): Promise<string> {
