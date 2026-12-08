@@ -7,11 +7,19 @@ import {
   assertNoChallenge,
   checkResponse,
   createPluginError,
+  isPluginError,
   PluginError,
 } from '@libs/pluginError';
 
 const SITE = 'https://kaoritranslation.blogspot.com';
-const PAGE_SIZE = 150;
+const LIST_PAGE = 30;
+// Blogger caps feed pages well below max-results and the cap varies per feed,
+// so always advance start-index by the number of entries actually returned.
+const FEED_PAGE = 25;
+const FEED_FIELDS = 'entry(title,link,category,published,media$thumbnail)';
+
+// Labels that are not a series title.
+const SKIP_LABELS = new Set(['event', 'events', 'info', 'pengumuman']);
 
 const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -28,6 +36,14 @@ const stripIndexSuffix = (name: string) =>
     )
     .replace(/\s{2,}/g, ' ')
     .trim();
+
+const safeDecode = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
 
 type FeedEntry = {
   title: { $t: string };
@@ -47,223 +63,421 @@ type FeedJson = {
 // The index post title carries no chapter keyword; chapter posts do. The
 // site writes the illustration post as "Illustrasi" (double l).
 const isChapterTitle = (title: string) =>
-  /chapter|prolog|prelude|epilog|epilogue|interlude|illustrasi|ilustrasi|afterword|oneshot|\bvol(?:ume)?\.?\s*\d+\b|\bv\d+\b/i.test(
+  /chapter|prolog|prelude|epilog|interlude|illustrasi|ilustrasi|afterword|oneshot|\bvol(?:ume)?\.?\s*\d+\b|\bv\d+\b/i.test(
     title,
   );
 
-// One entry per series label; the item opens the series index post, so
-// prefer an index-like entry and otherwise keep the first seen entry.
-const seriesItems = (entries: FeedEntry[]): Plugin.NovelItem[] => {
-  const byLabel = new Map<string, Plugin.NovelItem>();
-  for (const entry of entries) {
-    const label = (entry.category || [])[0]?.term;
-    if (!label) continue;
-    const current = byLabel.get(label);
-    if (current && !isChapterTitle(entry.title.$t)) {
-      current.name = stripIndexSuffix(entry.title.$t) || current.name;
-      current.path =
-        (entry.link.find(l => l.rel === 'alternate')?.href || '').replace(
-          SITE,
-          '',
-        ) || current.path;
-      current.cover = entry.media$thumbnail?.url || current.cover;
-      continue;
-    }
-    if (current) continue;
-    byLabel.set(label, {
-      name: stripIndexSuffix(label) || label,
-      path: (entry.link.find(l => l.rel === 'alternate')?.href || '').replace(
-        SITE,
-        '',
-      ),
-      cover: entry.media$thumbnail?.url || '',
-    });
-  }
-  return [...byLabel.values()];
+const entryPath = (entry?: FeedEntry) =>
+  (entry?.link?.find(link => link.rel === 'alternate')?.href || '')
+    .replace(SITE, '')
+    .split('?')[0];
+
+const entryLabel = (entry?: FeedEntry) =>
+  (entry?.category || [])[0]?.term || '';
+
+// Every series is a Blogger label and the site has no server-rendered
+// catalogue, so the list is assembled from two cheap feeds: the newest posts
+// (which is the only way to see fresh series that lack a "Sinopsis" block) and
+// Blogger's q= index, which returns one entry per series for most titles.
+type Series = {
+  label: string;
+  latest: string;
+  cover: string;
+  index: string;
 };
+
+const catalogue = {
+  series: new Map<string, Series>(),
+  order: [] as string[],
+  queryStart: 1,
+  queryDone: false,
+  seeded: false,
+  listed: null as Series[] | null,
+};
+
+const seriesItem = (series: Series): Plugin.NovelItem => ({
+  name: stripIndexSuffix(series.label) || series.label,
+  path: `/search/label/${encodeURIComponent(series.label)}`,
+  cover: series.cover,
+});
 
 class KaoriTranslationPlugin implements Plugin.PluginBase {
   id = 'kaoritranslation.blogspot.com';
   name = 'Kaori Translation';
   icon = 'src/id/kaoritranslation/icon.png';
   site = SITE;
-  version = '1.0.3';
+  version = '1.1.0';
+
+  // A cold connection to Blogger sometimes dies before the TLS handshake
+  // finishes, which shows up as a raw fetch failure; one retry is enough.
+  private async request(url: string, isSearch = false): Promise<string> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await fetchApi(url);
+        checkResponse(res, { search: isSearch });
+        const text = await res.text();
+        assertNoChallenge(text);
+        return text;
+      } catch (error) {
+        if (attempt >= 2 || isPluginError(error)) throw error;
+      }
+    }
+  }
 
   private async fetchHtml(url: string, isSearch = false): Promise<string> {
-    const res = await fetchApi(url);
-    checkResponse(res, { search: isSearch });
-    const text = await res.text();
-    assertNoChallenge(text);
-    return text;
+    return this.request(url, isSearch);
   }
 
   private async fetchFeedPage(
     url: string,
     isSearch = false,
-  ): Promise<{ entries: FeedEntry[]; total: number }> {
-    const res = await fetchApi(url);
-    checkResponse(res, { search: isSearch });
-    const text = await res.text();
-    assertNoChallenge(text);
+  ): Promise<FeedEntry[]> {
+    const text = await this.request(url, isSearch);
     let json: FeedJson;
     try {
       json = JSON.parse(text) as FeedJson;
     } catch {
       throw createPluginError(PluginError.InvalidResponse, { url });
     }
-    const total = Number(json.feed?.['openSearch$totalResults']?.$t) || 0;
-    return { entries: json.feed?.entry || [], total };
+    return json.feed?.entry || [];
   }
 
-  // Index posts all carry a "Sinopsis:" info block, so a feed query for it
-  // pages through every series index in publishing order. The homepage only
-  // renders its cards with JS, so it cannot be scraped server-side.
+  private takeEntries(entries: FeedEntry[]): void {
+    for (const entry of entries) {
+      const label = entryLabel(entry);
+      if (!label) continue;
+      let series = catalogue.series.get(label);
+      if (!series) {
+        series = { label, latest: '', cover: '', index: '' };
+        catalogue.series.set(label, series);
+        catalogue.order.push(label);
+      }
+      if (!isChapterTitle(entry.title.$t) && !series.index) {
+        series.index = entryPath(entry);
+      }
+      if (!series.cover && entry.media$thumbnail?.url) {
+        series.cover = entry.media$thumbnail.url;
+      }
+      const published = entry.published?.$t || '';
+      if (published > series.latest) series.latest = published;
+    }
+    catalogue.listed = null;
+  }
+
+  // Series that only ever got an index post still belong to the list; a
+  // volume label ("Oregairu Vol 14") is not a series of its own.
+  private listed(): Series[] {
+    if (catalogue.listed) return catalogue.listed;
+    const all = catalogue.order
+      .map(label => catalogue.series.get(label))
+      .filter((series): series is Series => {
+        if (!series) return false;
+        return !SKIP_LABELS.has(series.label.toLowerCase());
+      });
+    const kept = all.filter(
+      series =>
+        !all.some(
+          other =>
+            other !== series &&
+            series.label
+              .toLowerCase()
+              .startsWith(`${other.label.toLowerCase()} `),
+        ),
+    );
+    kept.sort((a, b) => b.latest.localeCompare(a.latest));
+    // Two labels can clean up to the same title ("[LN] X" and "X").
+    const names = new Set<string>();
+    const unique = kept.filter(series => {
+      const name = (
+        stripIndexSuffix(series.label) || series.label
+      ).toLowerCase();
+      if (names.has(name)) return false;
+      names.add(name);
+      return true;
+    });
+    catalogue.listed = unique;
+    return unique;
+  }
+
+  private async scanQuery(): Promise<void> {
+    const entries = await this.fetchFeedPage(
+      `${SITE}/feeds/posts/default?q=Sinopsis&alt=json&max-results=150` +
+        `&start-index=${catalogue.queryStart}&fields=${FEED_FIELDS}`,
+    );
+    if (!entries.length) {
+      catalogue.queryDone = true;
+      return;
+    }
+    this.takeEntries(entries);
+    catalogue.queryStart += entries.length;
+  }
+
+  // The newest posts are the only way to see a fresh series that has no
+  // "Sinopsis" block yet, so one page of them is merged into the catalogue.
+  private async scanLatest(): Promise<void> {
+    const entries = await this.fetchFeedPage(
+      `${SITE}/feeds/posts/default?alt=json&max-results=${FEED_PAGE}` +
+        `&fields=${FEED_FIELDS}`,
+    );
+    this.takeEntries(entries);
+  }
+
+  // The q= index knows most series in one or two requests. With 43 entries
+  // per page and 337 labels, the two sources above are the whole catalogue.
+  private async ensureCatalogue(target: number): Promise<void> {
+    if (!catalogue.seeded) {
+      catalogue.seeded = true;
+      await this.scanLatest();
+    }
+    while (!catalogue.queryDone && this.listed().length < target) {
+      await this.scanQuery();
+    }
+  }
+
   async popularNovels(
     pageNo: number,
     _options: Plugin.PopularNovelsOptions,
   ): Promise<Plugin.NovelItem[]> {
-    const start = (pageNo - 1) * PAGE_SIZE + 1;
-    const { entries } = await this.fetchFeedPage(
-      `${SITE}/feeds/posts/default?q=Sinopsis` +
-        `&alt=json&max-results=${PAGE_SIZE}&start-index=${start}` +
-        `&fields=entry(title,link,category,published,media$thumbnail)`,
+    await this.ensureCatalogue(pageNo * LIST_PAGE);
+    const offset = (pageNo - 1) * LIST_PAGE;
+    return this.listed()
+      .slice(offset, offset + LIST_PAGE)
+      .map(seriesItem);
+  }
+
+  private matches(label: string, tokens: string[]): boolean {
+    const haystack = deaccent(collapse(label).toLowerCase());
+    return tokens.every(token => haystack.includes(token));
+  }
+
+  private seriesFromEntries(entries: FeedEntry[]): Plugin.NovelItem[] {
+    const covers = new Map<string, string>();
+    const labels: string[] = [];
+    for (const entry of entries) {
+      const label = entryLabel(entry);
+      if (!label || covers.has(label) || SKIP_LABELS.has(label.toLowerCase())) {
+        continue;
+      }
+      covers.set(label, entry.media$thumbnail?.url || '');
+      labels.push(label);
+    }
+    const kept = labels.filter(
+      label =>
+        !labels.some(
+          other =>
+            other !== label &&
+            label.toLowerCase().startsWith(`${other.toLowerCase()} `),
+        ),
     );
-    return seriesItems(entries);
+    return kept.map(label => ({
+      name: stripIndexSuffix(label) || label,
+      path: `/search/label/${encodeURIComponent(label)}`,
+      cover: covers.get(label) || '',
+    }));
+  }
+
+  async searchNovels(
+    searchTerm: string,
+    pageNo: number,
+  ): Promise<Plugin.NovelItem[]> {
+    const term = collapse(searchTerm);
+    if (!term) return [];
+    const tokens = deaccent(term.toLowerCase()).split(/\s+/).filter(Boolean);
+    const offset = (pageNo - 1) * LIST_PAGE;
+
+    // Blogger's own search is fast and correct for most titles.
+    const entries = await this.fetchFeedPage(
+      `${SITE}/feeds/posts/default?q=${encodeURIComponent(term)}` +
+        `&alt=json&max-results=150&fields=${FEED_FIELDS}`,
+      true,
+    ).catch(() => [] as FeedEntry[]);
+    // Blogger's own search looks at titles and text, so it still finds a
+    // series whose label differs from the searched title ("Yahari" -> the
+    // "Oregairu" label), which is why its hits are kept as a second choice.
+    const items = this.seriesFromEntries(entries);
+    const hits = items.filter(item => this.matches(item.name, tokens));
+    if (hits.length) return hits.slice(offset, offset + LIST_PAGE);
+    if (items.length) return items.slice(offset, offset + LIST_PAGE);
+
+    // No literal hit: Blogger's q= cannot see diacritics ("Doraku" vs
+    // "Dōraku"), so fall back to the q= index and compare labels locally.
+    while (!catalogue.queryDone) await this.scanQuery();
+    return this.listed()
+      .filter(series => this.matches(series.label, tokens))
+      .slice(offset, offset + LIST_PAGE)
+      .map(seriesItem);
+  }
+
+  // Chapter posts sometimes live under a volume label while the index post
+  // sits under the bare title, so a single label feed can miss every chapter.
+  private async relatedLabels(label: string): Promise<string[]> {
+    const base = collapse(label).toLowerCase();
+    const labels = new Set<string>([label]);
+    const related = (name: string) => {
+      if (!name || name === label) return;
+      const key = collapse(name).toLowerCase();
+      if (key.startsWith(base) || base.startsWith(key)) labels.add(name);
+    };
+    catalogue.order.forEach(related);
+    if (labels.size > 1) return [...labels];
+
+    const entries = await this.fetchFeedPage(
+      `${SITE}/feeds/posts/default?q=${encodeURIComponent(label)}` +
+        `&alt=json&max-results=${LIST_PAGE}&fields=${FEED_FIELDS}`,
+    ).catch(() => [] as FeedEntry[]);
+    entries.forEach(entry => related(entryLabel(entry)));
+    return [...labels];
+  }
+
+  private async labelPosts(label: string): Promise<FeedEntry[]> {
+    const entries: FeedEntry[] = [];
+    let start = 1;
+    while (start <= 5000) {
+      const page = await this.fetchFeedPage(
+        `${SITE}/feeds/posts/default/-/${encodeURIComponent(label)}` +
+          `?alt=json&max-results=${FEED_PAGE}&start-index=${start}` +
+          `&fields=${FEED_FIELDS}`,
+      );
+      if (!page.length) break;
+      entries.push(...page);
+      start += page.length;
+    }
+    return entries;
+  }
+
+  // The index post lists every chapter as a link, so one page replaces a walk
+  // through the label feed; volume headings give the links their context.
+  private chaptersFromIndex(
+    $: ReturnType<typeof parseHTML>,
+  ): Plugin.ChapterItem[] {
+    const postBody = $('.post-body.entry-content').first();
+    const chapters: Plugin.ChapterItem[] = [];
+    const seen = new Set<string>();
+    let volume = '';
+    postBody.find('*').each((_, el) => {
+      const node = $(el);
+      const tag = (el as { tagName?: string }).tagName?.toLowerCase() || '';
+      // Volume headings are plain paragraphs on some posts and bold text on
+      // others, so a heading is any link-free element that reads "Volume N".
+      const heading = node.find('a').length
+        ? null
+        : collapse(node.text()).match(/^volume\s*(\d+)$/i);
+      if (heading) volume = `Volume ${heading[1]}`;
+      if (tag !== 'a') return;
+      const text = collapse(node.text());
+      const href = (node.attr('href') || '').replace(SITE, '').split('?')[0];
+      if (!href.startsWith('/20') || !isChapterTitle(text) || seen.has(href)) {
+        return;
+      }
+      seen.add(href);
+      chapters.push({
+        name: volume ? `${volume} ${text}` : text,
+        path: href,
+        chapterNumber: chapters.length + 1,
+      });
+    });
+    return chapters;
+  }
+
+  private chaptersFromEntries(entries: FeedEntry[], indexPath: string) {
+    const chapters: Plugin.ChapterItem[] = [];
+    const seen = new Set<string>();
+    for (const entry of entries) {
+      const path = entryPath(entry);
+      if (!path || path === indexPath || seen.has(path)) continue;
+      seen.add(path);
+      const name = collapse(entry.title.$t);
+      const num =
+        name.match(/chapter\s*(\d+)/i)?.[1] ||
+        path.match(/chapter-(\d+)/i)?.[1];
+      chapters.push({
+        name,
+        path,
+        chapterNumber: num ? parseInt(num, 10) : undefined,
+        releaseTime: entry.published?.$t,
+      });
+    }
+    chapters.sort((a, b) =>
+      (a.releaseTime || '').localeCompare(b.releaseTime || ''),
+    );
+    return chapters;
   }
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
     const cleanPath = novelPath.split('?')[0];
-    const body = await this.fetchHtml(this.resolveUrl(novelPath));
-    const first = parseHTML(body);
+    const labelMatch = cleanPath.match(/\/search\/label\/(.+)$/i);
+    let label = labelMatch ? safeDecode(labelMatch[1]) : '';
 
-    const title =
-      first('h1.entry-title').first().text().trim() ||
-      first('title').first().text().trim() ||
-      'Tanpa Judul';
-
-    // The series label drives the chapter list; resolve it from the feed
-    // entry whose URL matches this post (posts carry no label widget).
-    const { entries: byTitle } = await this.fetchFeedPage(
-      `${SITE}/feeds/posts/default?q=${encodeURIComponent(title)}` +
-        `&alt=json&max-results=30` +
-        `&fields=entry(title,link,category,published,media$thumbnail)`,
-      true,
-    ).catch(() => ({ entries: [] as FeedEntry[], total: 0 }));
-    const self =
-      byTitle.find(
-        e =>
-          (e.link.find(l => l.rel === 'alternate')?.href || '').replace(
-            SITE,
-            '',
-          ) === cleanPath,
-      ) || byTitle[0];
-    const label = (self?.category || [])[0]?.term || '';
-
-    // A series can span several labels: chapter posts sometimes live under a
-    // volume label ("Oregairu Vol 14") while the index post sits under the
-    // bare title, so the index label alone can yield zero chapters.
-    const baseKey = collapse(label).toLowerCase();
-    const labelNames = new Set<string>(label ? [label] : []);
-    if (label) {
-      const related = await this.fetchFeedPage(
-        `${SITE}/feeds/posts/default?q=${encodeURIComponent(label)}` +
-          `&alt=json&max-results=${PAGE_SIZE}` +
-          `&fields=entry(title,category)`,
-      ).catch(() => ({ entries: [] as FeedEntry[], total: 0 }));
-      for (const entry of related.entries) {
-        const name = (entry.category || [])[0]?.term;
-        if (!name) continue;
-        const key = collapse(name).toLowerCase();
-        if (key.startsWith(baseKey) || baseKey.startsWith(key)) {
-          labelNames.add(name);
-        }
-      }
+    // Post paths (search results, library entries) carry no label in the URL;
+    // `path=` resolves that exact entry without a fuzzy title query.
+    if (!label) {
+      const entries = await this.fetchFeedPage(
+        `${SITE}/feeds/posts/default?alt=json&path=${encodeURIComponent(cleanPath)}` +
+          `&fields=${FEED_FIELDS}`,
+      ).catch(() => [] as FeedEntry[]);
+      label = entryLabel(entries[0]);
     }
 
-    const chapters: Plugin.ChapterItem[] = [];
-    const seen = new Set<string>();
-    let indexEntry: FeedEntry | undefined;
-    if (labelNames.size) {
-      // All label posts, oldest first; the index post itself is excluded.
-      // Blogger silently caps a label feed below max-results=150, so page
-      // with the feed's own reliable page size of 25.
-      const LABEL_PAGE = 25;
-      const all: FeedEntry[] = [];
-      for (const name of labelNames) {
-        for (let start = 1; start <= LABEL_PAGE * 50; start += LABEL_PAGE) {
-          const { entries } = await this.fetchFeedPage(
-            `${SITE}/feeds/posts/default/-/${encodeURIComponent(name)}` +
-              `?alt=json&max-results=${LABEL_PAGE}&start-index=${start}` +
-              `&fields=entry(title,link,category,published,media$thumbnail)`,
-          );
-          all.push(...entries);
-          if (entries.length < LABEL_PAGE) break;
-        }
-      }
-      // The label feed also holds the series index post; it is the canonical
-      // entry point and carries the cover.
-      indexEntry = all.find(entry => !isChapterTitle(entry.title.$t));
-      const indexPath = indexEntry
-        ? (indexEntry.link.find(l => l.rel === 'alternate')?.href || '')
-            .replace(SITE, '')
-            .split('?')[0]
-        : '';
+    const known = catalogue.series.get(label);
+    let entries: FeedEntry[] = [];
+    let indexPath = known?.index || '';
 
-      for (const entry of [...all].reverse()) {
-        const path = (entry.link.find(l => l.rel === 'alternate')?.href || '')
-          .replace(SITE, '')
-          .split('?')[0];
-        if (!path || path === indexPath || seen.has(path)) continue;
-        seen.add(path);
-        const name = collapse(entry.title.$t);
-        const num =
-          name.match(/chapter\s*(\d+)/i)?.[1] ||
-          path.match(/chapter-(\d+)/i)?.[1];
-        chapters.push({
-          name,
-          path,
-          chapterNumber: num ? parseInt(num, 10) : undefined,
-          releaseTime: entry.published?.$t,
-        });
-      }
+    if (!indexPath) {
+      entries = await this.labelPosts(label);
+      indexPath =
+        entryPath(
+          entries.find(entry => !isChapterTitle(entry.title.$t)) || entries[0],
+        ) || '';
     }
 
-    const indexPath =
-      indexEntry &&
-      (indexEntry.link.find(l => l.rel === 'alternate')?.href || '')
-        .replace(SITE, '')
-        .split('?')[0];
+    const body = indexPath
+      ? await this.fetchHtml(this.resolveUrl(indexPath)).catch(() => '')
+      : '';
+    const $ = body ? parseHTML(body) : undefined;
+    const postBody = $?.('.post-body.entry-content').first();
 
-    // Searches can land on a chapter post, which has no info block; the
-    // series index post carries the metadata, so parse that page instead.
-    const detailBody =
-      indexPath && indexPath !== cleanPath
-        ? await this.fetchHtml(this.resolveUrl(indexPath)).catch(() => body)
-        : body;
-    const $ = detailBody === body ? first : parseHTML(detailBody);
-
-    const postBody = $('.post-body.entry-content').first();
-    const cover = postBody.find('img').first().attr('src') || '';
-
-    // Cheerio text() concatenates adjacent elements without spaces, so a
-    // label's capital letter sits right after the previous value's last
-    // char; require that transition (or a separator) before each label.
-    const plain = collapse(postBody.text());
+    // Cheerio text() glues adjacent blocks together ("IrisuIllustrator"),
+    // so labels are matched on their own name plus colon instead of on word
+    // boundaries. Newer posts write the Sinopsis heading without a colon.
+    const plain = collapse(postBody?.text() || '');
     const META_LABELS =
-      'Judul Lain|Genre|Author|Artist|Type|Status In COO|Year|Source|Sinopsis';
-    const metaLine = (metaLabel: string): string => {
+      'Judul|Alternatif|Alternate Tittle|Japanese Tittle|Genre|Author|Artist|' +
+      'Illustrator|Ilustrator|Type|Status In COO|Status|Year|Tahun Rilis|' +
+      'Source|Sumber|Sinopsis';
+    const metaLine = (metaLabel: string, optionalColon = false): string => {
+      const tail =
+        `(?=(?:(?:${META_LABELS})\\s*:)|Sinopsis|List Volume|` +
+        'Daftar (?:Volume|Chapter|Isi)|Baca Juga|Related Posts|' +
+        'Volume\\s*\\d+|Illustrasi|Ilustrasi|Chapter\\s*\\d+|' +
+        'Prolog|Epilog|Afterword|$)';
       const re = new RegExp(
-        `(?:^|(?<=[a-z\\s:.,]))${metaLabel}:\\s*([^]*?)(?=(?:${META_LABELS}):|$)`,
+        `(?:${metaLabel})${optionalColon ? '\\s*:?\\s*' : '\\s*:\\s*'}([^]*?)${tail}`,
         'i',
       );
       const m = plain.match(re);
-      return m ? collapse(m[1]) : '';
+      return m ? collapse(m[1]).replace(/[\s—–-]+$/, '') : '';
     };
 
-    const genres = metaLine('Genre');
+    let chapters = $ ? this.chaptersFromIndex($) : [];
+    if (!chapters.length) {
+      // The index post often links no chapter at all (they sit under a volume
+      // label), so the label feeds are the only complete source.
+      if (!entries.length) entries = await this.labelPosts(label);
+      chapters = this.chaptersFromEntries(entries, indexPath);
+      if (!chapters.length) {
+        const labels = await this.relatedLabels(label);
+        for (const name of labels) {
+          entries.push(...(await this.labelPosts(name)));
+        }
+        chapters = this.chaptersFromEntries(entries, indexPath);
+      }
+    }
+
+    const genreText = metaLine('Genre');
     const author = metaLine('Author');
-    const artist = metaLine('Artist');
-    const sinopsis = metaLine('Sinopsis');
+    const artist = metaLine('Artist|Illustrator|Ilustrator');
+    // Newer posts write the heading without a colon.
+    const sinopsis = metaLine('Sinopsis') || metaLine('Sinopsis', true);
     const type = metaLine('Type');
     const statusText = metaLine('Status In COO');
     const status = /complete|tamat|selesai/i.test(statusText)
@@ -271,37 +485,18 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
       : statusText
         ? NovelStatus.Ongoing
         : NovelStatus.Unknown;
+    const title = $?.('h1.entry-title').first().text().trim() || '';
+    const pageCover = postBody?.find('img').first().attr('src') || '';
 
-    // Fallback only when the label lookup failed: "Chapter N" anchors in
-    // the index body.
-    if (!chapters.length) {
-      postBody.find('a').each((_, el) => {
-        const href = $(el).attr('href') || '';
-        const text = collapse($(el).text());
-        if (!href || !/^chapter\s*\d+/i.test(text)) return;
-        const path = href.replace(SITE, '').split('?')[0];
-        if (seen.has(path)) return;
-        seen.add(path);
-        const num = text.match(/\d+/)?.[0];
-        chapters.push({
-          name: text,
-          path,
-          chapterNumber: num ? parseInt(num, 10) : undefined,
-        });
-      });
-    }
-
-    // The label is the clean series name; the index post title carries the
-    // "[LN] Bahasa Indonesia" suffix this plugin used to expose.
     return {
-      name: stripIndexSuffix(label || title),
+      name: stripIndexSuffix(label || title) || 'Tanpa Judul',
       path: indexPath || novelPath,
-      cover: indexEntry?.media$thumbnail?.url || cover,
+      cover: known?.cover || entries[0]?.media$thumbnail?.url || pageCover,
       author: author || undefined,
       artist: artist || undefined,
       summary: sinopsis || undefined,
       status,
-      genres: genres || undefined,
+      genres: genreText || undefined,
       info: [
         ...(type ? [{ label: 'Type', value: type }] : []),
         ...(label ? [{ label: 'Label', value: label }] : []),
@@ -320,50 +515,13 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
     }
     const html = sanitizeContent($, content, {
       baseUrl: url,
-      remove: 'ins.adsbygoogle, .adsbygoogle',
+      // The theme injects a related-post skeleton inside the post body.
+      remove: 'ins.adsbygoogle, .adsbygoogle, .related-middle, input#lightbox',
     });
     if (!html) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }
     return html;
-  }
-
-  async searchNovels(
-    searchTerm: string,
-    pageNo: number,
-  ): Promise<Plugin.NovelItem[]> {
-    const term = searchTerm.trim();
-    const start = (pageNo - 1) * PAGE_SIZE + 1;
-    const { entries } = await this.fetchFeedPage(
-      `${SITE}/feeds/posts/default?q=${encodeURIComponent(term)}` +
-        `&alt=json&max-results=${PAGE_SIZE}&start-index=${start}` +
-        `&fields=entry(title,link,category,published,media$thumbnail)`,
-      true,
-    );
-    if (entries.length || pageNo > 1) return seriesItems(entries);
-
-    // q= found nothing. Scan the series index posts (each carries "Sinopsis")
-    // and match deaccented titles, which also catches multi-word queries.
-    const needle = deaccent(term.toLowerCase()).split(/\s+/).filter(Boolean);
-    if (!needle.length) return [];
-    const matches: FeedEntry[] = [];
-    for (let from = 1; from <= PAGE_SIZE * 50; from += PAGE_SIZE) {
-      const { entries: page } = await this.fetchFeedPage(
-        `${SITE}/feeds/posts/default?q=Sinopsis` +
-          `&alt=json&max-results=${PAGE_SIZE}&start-index=${from}` +
-          `&fields=entry(title,link,category,published,media$thumbnail)`,
-      );
-      for (const entry of page) {
-        const hay = deaccent(
-          `${entry.title.$t} ${(entry.category || [])
-            .map(c => c.term)
-            .join(' ')}`.toLowerCase(),
-        );
-        if (needle.every(token => hay.includes(token))) matches.push(entry);
-      }
-      if (page.length < PAGE_SIZE) break;
-    }
-    return seriesItems(matches);
   }
 
   resolveUrl = (path: string, _isNovel?: boolean): string => {
