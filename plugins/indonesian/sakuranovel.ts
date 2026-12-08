@@ -1,6 +1,5 @@
 import { CheerioAPI, load as parseHTML } from 'cheerio';
-import * as fetchLib from '@libs/fetch';
-import { fetchApi } from '@libs/fetch';
+import { fetchApi, fetchViaWebview } from '@libs/fetch';
 import { sanitizeContent, sanitizeHtml } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
@@ -26,7 +25,7 @@ class SakuraNovel implements Plugin.PluginBase {
   name = 'SakuraNovel';
   icon = 'src/id/sakuranovel/icon.png';
   site = 'https://sakuranovel.id/';
-  version = '1.0.8';
+  version = '1.0.9';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,
@@ -110,25 +109,13 @@ class SakuraNovel implements Plugin.PluginBase {
    * once the user passed it once, the app shares those cookies with fetchApi.
    */
   private async fetchViaWebview(url: string): Promise<string | undefined> {
-    const viaWebview = (
-      fetchLib as {
-        fetchViaWebview?: (
-          url: string,
-          options?: {
-            waitForSelector?: string;
-            timeoutMs?: number;
-            settleMs?: number;
-          },
-        ) => Promise<{ ok: boolean; html: string }>;
-      }
-    ).fetchViaWebview;
-    if (typeof viaWebview !== 'function') return undefined;
-
     try {
-      const result = await viaWebview(url, {
-        waitForSelector: '.entry-content, article',
-        timeoutMs: 20000,
-        settleMs: 1500,
+      const result = await fetchViaWebview(url, {
+        // `article` also matches the theme sidebar, so it can resolve while
+        // the challenge is still rendering; give the page time to settle.
+        waitForSelector: 'article, .entry-content, .series-synops',
+        timeoutMs: 25000,
+        settleMs: 3000,
       });
       return result.ok && result.html ? result.html : undefined;
     } catch {
@@ -312,6 +299,47 @@ class SakuraNovel implements Plugin.PluginBase {
     // excerpt is just the opening). Scraping goes through fetchHtml, which
     // falls back to WebView when Cloudflare blocks the request.
     let body: string;
+    const scrape = (html: string): string | undefined => {
+      const loadedCheerio = parseHTML(html);
+      loadedCheerio('script, style, ins, noscript').remove();
+      for (const selector of CHAPTER_CONTENT_SELECTORS) {
+        const content = loadedCheerio(selector).first();
+        if (!content.length) continue;
+        content.find(`p:contains('${PROMO_TEXT}')`).remove();
+        const chapterText = sanitizeContent(loadedCheerio, content, {
+          baseUrl: url,
+        });
+        if (chapterText) return chapterText;
+      }
+      const paragraphs = loadedCheerio('p.ds-markdown-paragraph')
+        .map((i, el) => {
+          const para = loadedCheerio(el);
+          if (para.text().includes(PROMO_TEXT)) return '';
+          return para.toString();
+        })
+        .get()
+        .join('');
+      if (paragraphs.trim()) return sanitizeHtml(paragraphs, { baseUrl: url });
+      const legacy = loadedCheerio('.entry-pagination')
+        .first()
+        .nextUntil('.entry-pagination')
+        .filter((i, el) => {
+          const sibling = loadedCheerio(el);
+          return !!sibling.text().trim() || sibling.find('img').length > 0;
+        })
+        .first();
+      legacy.find(`p:contains('${PROMO_TEXT}')`).remove();
+      const legacyInner = legacy.find('div').first();
+      const legacyInnerClass = legacyInner.attr('class');
+      if (
+        legacyInnerClass &&
+        !legacyInner.text().trim() &&
+        !legacyInner.find('img').length
+      )
+        legacy.find(`.${legacyInnerClass.split(' ')[0]}`).remove();
+      return sanitizeContent(loadedCheerio, legacy, { baseUrl: url });
+    };
+
     try {
       body = await this.fetchHtml(url, {
         notFoundCode: PluginError.ChapterNotFound,
@@ -322,6 +350,15 @@ class SakuraNovel implements Plugin.PluginBase {
         slug &&
         (code === PluginError.Captcha || code === PluginError.Cloudflare)
       ) {
+        // fetchHtml already tried WebView once; retry it here explicitly
+        // before settling for the REST excerpt (the chapter opening only).
+        const webviewHtml = await this.fetchViaWebview(url).catch(
+          () => undefined,
+        );
+        if (webviewHtml) {
+          const scraped = scrape(webviewHtml);
+          if (scraped) return scraped;
+        }
         const rendered = await this.fetchRenderedChapter(slug).catch(
           () => undefined,
         );
@@ -335,55 +372,8 @@ class SakuraNovel implements Plugin.PluginBase {
       throw error;
     }
 
-    const loadedCheerio = parseHTML(body);
-    // Inline ad blocks (adsbygoogle scripts, <ins> slots, sticky-ad styles) sit inside the chapter body on some layouts.
-    loadedCheerio('script, style, ins, noscript').remove();
-
-    // Tier 1: themed content container — the obfuscated parent class marks the real chapter body when the site serves its full theme markup.
-    for (const selector of CHAPTER_CONTENT_SELECTORS) {
-      const content = loadedCheerio(selector).first();
-      if (!content.length) continue;
-      content.find(`p:contains('${PROMO_TEXT}')`).remove();
-      const chapterText = sanitizeContent(loadedCheerio, content, {
-        baseUrl: url,
-      });
-      if (chapterText) return chapterText;
-    }
-
-    // Tier 2: markdown-rendered chapters expose one paragraph per element.
-    const paragraphs = loadedCheerio('p.ds-markdown-paragraph')
-      .map((i, el) => {
-        const para = loadedCheerio(el);
-        if (para.text().includes(PROMO_TEXT)) return '';
-        return para.toString();
-      })
-      .get()
-      .join('');
-    if (paragraphs.trim()) return sanitizeHtml(paragraphs, { baseUrl: url });
-
-    // Tier 3 (last resort): the body is the first non-empty sibling between the top and bottom chapter navigation. Its wrapper class rotates, and an empty anti-scrape decoy div can sit in between.
-    const legacy = loadedCheerio('.entry-pagination')
-      .first()
-      .nextUntil('.entry-pagination')
-      .filter((i, el) => {
-        const sibling = loadedCheerio(el);
-        return !!sibling.text().trim() || sibling.find('img').length > 0;
-      })
-      .first();
-    legacy.find(`p:contains('${PROMO_TEXT}')`).remove();
-    // Older layouts open the body with an ad wrapper div whose class repeats around every ad slot; drop it only when it is empty, as on some layouts the first div is the text itself.
-    const legacyInner = legacy.find('div').first();
-    const legacyInnerClass = legacyInner.attr('class');
-    if (
-      legacyInnerClass &&
-      !legacyInner.text().trim() &&
-      !legacyInner.find('img').length
-    )
-      legacy.find(`.${legacyInnerClass.split(' ')[0]}`).remove();
-    const legacyText = sanitizeContent(loadedCheerio, legacy, {
-      baseUrl: url,
-    });
-    if (legacyText) return legacyText;
+    const scraped = scrape(body);
+    if (scraped) return scraped;
 
     // Last resort: the REST excerpt (chapter opening) beats an empty error.
     if (slug) {
