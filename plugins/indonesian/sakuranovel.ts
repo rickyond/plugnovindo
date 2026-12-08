@@ -21,6 +21,39 @@ const CHAPTER_CONTENT_SELECTORS = [
 // Promo paragraph the site injects into chapter bodies; rewordings only need updating here.
 const PROMO_TEXT = 'Baca novel lain di sakuranovel';
 
+// Oxygen Builder layouts do not always render `.entry-content`, so fall back
+// to the block holding the most paragraph text and the least link text. Ties
+// go to the tighter container, so a wrapper never swallows the sidebar.
+function pickProseBlock(
+  loadedCheerio: CheerioAPI,
+): ReturnType<CheerioAPI> | undefined {
+  let best: ReturnType<CheerioAPI> | undefined;
+  let bestScore = 0;
+  loadedCheerio('article, main, section, div').each((_, el) => {
+    const node = loadedCheerio(el);
+    const para = node
+      .find('p')
+      .toArray()
+      .reduce((n, p) => n + loadedCheerio(p).text().trim().length, 0);
+    const link = node
+      .find('a')
+      .toArray()
+      .reduce((n, a) => n + loadedCheerio(a).text().trim().length, 0);
+    const text = node.text().replace(/\s+/g, ' ').trim().length;
+    // Prose usually arrives as <p>; some layouts emit <br> instead.
+    const prose =
+      para >= 400 ? para : text >= 800 && link < text * 0.2 ? text : 0;
+    if (!prose) return;
+    const score =
+      prose - link * 3 + node.find('img').length * 20 - (text - prose) * 0.5;
+    if (score > bestScore) {
+      bestScore = score;
+      best = node;
+    }
+  });
+  return best;
+}
+
 // Cloudflare treats the app's default `; wv)` WebView UA more harshly than a
 // regular Chrome Android UA, so the hidden WebView presents the latter.
 const WEBVIEW_USER_AGENT =
@@ -32,7 +65,7 @@ class SakuraNovel implements Plugin.PluginBase {
   name = 'SakuraNovel';
   icon = 'src/id/sakuranovel/icon.png';
   site = 'https://sakuranovel.id/';
-  version = '1.1.0';
+  version = '1.1.1';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,
@@ -274,12 +307,22 @@ class SakuraNovel implements Plugin.PluginBase {
     // falls back to WebView when Cloudflare blocks the request.
     const scrape = (html: string): string | undefined => {
       const loadedCheerio = parseHTML(html);
-      loadedCheerio('script, style, ins, noscript').remove();
+      loadedCheerio(
+        'script, style, ins, noscript, nav, header, footer, aside, form',
+      ).remove();
       for (const selector of CHAPTER_CONTENT_SELECTORS) {
         const content = loadedCheerio(selector).first();
         if (!content.length) continue;
         content.find(`p:contains('${PROMO_TEXT}')`).remove();
         const chapterText = sanitizeContent(loadedCheerio, content, {
+          baseUrl: url,
+        });
+        if (chapterText) return chapterText;
+      }
+      const generic = pickProseBlock(loadedCheerio);
+      if (generic) {
+        generic.find(`p:contains('${PROMO_TEXT}')`).remove();
+        const chapterText = sanitizeContent(loadedCheerio, generic, {
           baseUrl: url,
         });
         if (chapterText) return chapterText;

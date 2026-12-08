@@ -130,9 +130,15 @@ export function isChallengeHtml(
   }
   const titleMatch = html.match(/<title[^>]*>([^<]*)<\/title>/i);
   const title = titleMatch ? titleMatch[1].trim().toLowerCase() : '';
-  if (!title) return false;
-  return (
-    CHALLENGE_TITLES.indexOf(title) !== -1 || /\bcloudflare\b/i.test(title)
+  if (
+    title &&
+    (CHALLENGE_TITLES.indexOf(title) !== -1 || /\bcloudflare\b/i.test(title))
+  ) {
+    return true;
+  }
+  // Some interstitials (Turnstile) keep a normal title, so match their body.
+  return /_cf_chl_opt|Performing security verification|Enable JavaScript and cookies to continue/i.test(
+    html,
   );
 }
 

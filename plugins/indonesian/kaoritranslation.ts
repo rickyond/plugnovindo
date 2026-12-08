@@ -15,6 +15,11 @@ const PAGE_SIZE = 150;
 
 const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+// Blogger's q= is literal, so "Doraku" misses a title written "Dōraku";
+// local matching compares deaccented text instead.
+const deaccent = (text: string) =>
+  text.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
 const stripIndexSuffix = (name: string) =>
   collapse(name)
     .replace(
@@ -42,7 +47,7 @@ type FeedJson = {
 // The index post title carries no chapter keyword; chapter posts do. The
 // site writes the illustration post as "Illustrasi" (double l).
 const isChapterTitle = (title: string) =>
-  /chapter|prolog|epilog|interlude|illustrasi|ilustrasi|afterword|oneshot|volume\s*\d+\s*$/i.test(
+  /chapter|prolog|prelude|epilog|epilogue|interlude|illustrasi|ilustrasi|afterword|oneshot|\bvol(?:ume)?\.?\s*\d+\b|\bv\d+\b/i.test(
     title,
   );
 
@@ -82,7 +87,7 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
   name = 'Kaori Translation';
   icon = 'src/id/kaoritranslation/icon.png';
   site = SITE;
-  version = '1.0.2';
+  version = '1.0.3';
 
   private async fetchHtml(url: string, isSearch = false): Promise<string> {
     const res = await fetchApi(url);
@@ -154,23 +159,46 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
       ) || byTitle[0];
     const label = (self?.category || [])[0]?.term || '';
 
+    // A series can span several labels: chapter posts sometimes live under a
+    // volume label ("Oregairu Vol 14") while the index post sits under the
+    // bare title, so the index label alone can yield zero chapters.
+    const baseKey = collapse(label).toLowerCase();
+    const labelNames = new Set<string>(label ? [label] : []);
+    if (label) {
+      const related = await this.fetchFeedPage(
+        `${SITE}/feeds/posts/default?q=${encodeURIComponent(label)}` +
+          `&alt=json&max-results=${PAGE_SIZE}` +
+          `&fields=entry(title,category)`,
+      ).catch(() => ({ entries: [] as FeedEntry[], total: 0 }));
+      for (const entry of related.entries) {
+        const name = (entry.category || [])[0]?.term;
+        if (!name) continue;
+        const key = collapse(name).toLowerCase();
+        if (key.startsWith(baseKey) || baseKey.startsWith(key)) {
+          labelNames.add(name);
+        }
+      }
+    }
+
     const chapters: Plugin.ChapterItem[] = [];
     const seen = new Set<string>();
     let indexEntry: FeedEntry | undefined;
-    if (label) {
+    if (labelNames.size) {
       // All label posts, oldest first; the index post itself is excluded.
       // Blogger silently caps a label feed below max-results=150, so page
       // with the feed's own reliable page size of 25.
       const LABEL_PAGE = 25;
       const all: FeedEntry[] = [];
-      for (let start = 1; start <= LABEL_PAGE * 200; start += LABEL_PAGE) {
-        const { entries } = await this.fetchFeedPage(
-          `${SITE}/feeds/posts/default/-/${encodeURIComponent(label)}` +
-            `?alt=json&max-results=${LABEL_PAGE}&start-index=${start}` +
-            `&fields=entry(title,link,category,published,media$thumbnail)`,
-        );
-        all.push(...entries);
-        if (entries.length < LABEL_PAGE) break;
+      for (const name of labelNames) {
+        for (let start = 1; start <= LABEL_PAGE * 50; start += LABEL_PAGE) {
+          const { entries } = await this.fetchFeedPage(
+            `${SITE}/feeds/posts/default/-/${encodeURIComponent(name)}` +
+              `?alt=json&max-results=${LABEL_PAGE}&start-index=${start}` +
+              `&fields=entry(title,link,category,published,media$thumbnail)`,
+          );
+          all.push(...entries);
+          if (entries.length < LABEL_PAGE) break;
+        }
       }
       // The label feed also holds the series index post; it is the canonical
       // entry point and carries the cover.
@@ -312,7 +340,30 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
         `&fields=entry(title,link,category,published,media$thumbnail)`,
       true,
     );
-    return seriesItems(entries);
+    if (entries.length || pageNo > 1) return seriesItems(entries);
+
+    // q= found nothing. Scan the series index posts (each carries "Sinopsis")
+    // and match deaccented titles, which also catches multi-word queries.
+    const needle = deaccent(term.toLowerCase()).split(/\s+/).filter(Boolean);
+    if (!needle.length) return [];
+    const matches: FeedEntry[] = [];
+    for (let from = 1; from <= PAGE_SIZE * 50; from += PAGE_SIZE) {
+      const { entries: page } = await this.fetchFeedPage(
+        `${SITE}/feeds/posts/default?q=Sinopsis` +
+          `&alt=json&max-results=${PAGE_SIZE}&start-index=${from}` +
+          `&fields=entry(title,link,category,published,media$thumbnail)`,
+      );
+      for (const entry of page) {
+        const hay = deaccent(
+          `${entry.title.$t} ${(entry.category || [])
+            .map(c => c.term)
+            .join(' ')}`.toLowerCase(),
+        );
+        if (needle.every(token => hay.includes(token))) matches.push(entry);
+      }
+      if (page.length < PAGE_SIZE) break;
+    }
+    return seriesItems(matches);
   }
 
   resolveUrl = (path: string, _isNovel?: boolean): string => {
