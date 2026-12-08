@@ -111,7 +111,7 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
   // Query keeps the icon URL stable per artwork: the app caches bitmaps by URL.
   icon = 'src/id/kaoritranslation/icon.png?v=4';
   site = SITE;
-  version = '1.1.2';
+  version = '1.1.3';
 
   // A cold connection to Blogger sometimes dies before the TLS handshake
   // finishes, which shows up as a raw fetch failure; one retry is enough.
@@ -495,7 +495,9 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
 
     return {
       name: stripIndexSuffix(label || title) || 'Tanpa Judul',
-      path: indexPath || novelPath,
+      // The app stores the novel under the path that opened it, so the detail
+      // path must stay identical to the tapped item (label path or post path).
+      path: novelPath,
       cover:
         known?.cover || hdCover(entries[0]?.media$thumbnail?.url) || pageCover,
       author: author || undefined,
