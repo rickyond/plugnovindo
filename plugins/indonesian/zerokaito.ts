@@ -19,6 +19,59 @@ const FEED_FIELDS = 'entry(title,link,category,published,media$thumbnail)';
 const LISTING_PAGE = 150;
 const MAX_LISTING_PAGES = 20;
 
+// Titles that mark a real chapter post. The series index post (the one that
+// carries the synopsis) never matches, so it can be told apart from chapters.
+const CHAPTER_TITLE =
+  /chapter|bab|prolog|prelude|epilog|interlude|ilustrasi|illustrasi|afterword|oneshot|jilid|volume|\bvol\b|kata penutup|prekuel|prequel|selingan|side story/i;
+
+// Metadata headings used by the index posts, written either inline
+// ("Author(s):Sansan Sun") or with the value on the next paragraph.
+// The colon is optional: some posts write a bare "Author(s)" heading.
+const META_LABEL =
+  /^(judul|alternatif|alternate title|japanese title|genre|genres|author|artist|illustrator|ilustrator|status|type|tahun rilis|year|source|sumber|sinopsis)\b/i;
+
+// A bare heading is short; a synopsis sentence that starts with the same word
+// is long, so it is not mistaken for a label.
+const isMetaHeading = (text: string) =>
+  META_LABEL.test(text) && (text.includes(':') || text.length <= 40);
+
+// A paragraph that ends the synopsis block and starts the table of contents.
+const TOC_LINE =
+  /^(volume|jilid)\s*\d|^(chapter|bab|prolog|epilog|interlude|ilustrasi|afterword|kata penutup|prekuel|selingan|daftar)\b|\[pdf\]/i;
+
+// Heading names shared by the paragraph walk and the flattened-text fallback.
+const META_NAMES =
+  'Judul|Alternatif|Alternate Title|Japanese Title|Genre|Author|Artist|' +
+  'Illustrator|Ilustrator|Status(?: In COO)?|Type|Year|Tahun Rilis|Source|' +
+  'Sumber|Sinopsis';
+
+// Where a value stops: the next heading, or the table of contents itself.
+const META_TAIL =
+  `(?=(?:${META_NAMES})\\s*:|Daftar isi|List Volume|Baca Juga|` +
+  'Volume\\s*\\d|Chapter\\s*\\d|Prolog|Epilog|Ilustrasi|[I|]lustrasi|' +
+  '\\[Tamat\\]|\\(Tamat\\)|$)';
+
+// 2018-era posts wrap every field in <span>/<td> instead of <p>, so the
+// paragraph walk finds nothing; match the flattened text instead.
+const metaText = (plain: string, label: string): string => {
+  const match = plain.match(
+    new RegExp(`(?:${label})\\s*:\\s*([^]*?)${META_TAIL}`, 'i'),
+  );
+  return match ? collapse(match[1]).replace(/[\s—–-]+$/, '') : '';
+};
+
+// Those same posts carry no "Genre:" heading; the list sits right before
+// "Author" as the last comma-separated run of plain words.
+const genresBeforeAuthor = (plain: string): string => {
+  const index = plain.search(/(?:Author|Artist|Illustrator)\s*:/i);
+  if (index <= 0) return '';
+  const before = plain.slice(Math.max(0, index - 160), index).trim();
+  const match = before.match(
+    /([A-Za-z][A-Za-z0-9 /&'’-]*(?:,\s*[A-Za-z][A-Za-z0-9 /&'’-]*)+)\s*$/,
+  );
+  return match ? collapse(match[1]) : '';
+};
+
 const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 // Feed thumbnails are 72px; Blogger serves a bigger rendition of the same file.
@@ -62,6 +115,136 @@ const toDate = (text?: string): string | undefined => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
+const safeDecode = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+// Every series is a Blogger label, so the label path stays valid even when a
+// chapter post is renamed or deleted (post paths do not).
+const labelPath = (label: string) =>
+  `/search/label/${encodeURIComponent(label)}`;
+
+const cleanTitle = (title: string) =>
+  collapse(title)
+    .replace(/\s*Bahasa Indonesia\s*$/i, '')
+    .trim();
+
+type IndexMeta = {
+  summary?: string;
+  genres?: string;
+  author?: string;
+  artist?: string;
+  status: string;
+};
+
+// Index posts list the metadata as plain paragraphs, with the value either
+// inline ("Author(s):Sansan Sun") or in the paragraph right below the heading.
+const metaFromIndex = ($: ReturnType<typeof parseHTML>): IndexMeta => {
+  const body = $('.post-body.entry-content').first();
+  const paras: { text: string; hasLink: boolean }[] = [];
+  body.find('p').each((_, el) => {
+    const node = $(el);
+    const text = collapse(node.text());
+    if (text) paras.push({ text, hasLink: node.find('a').length > 0 });
+  });
+
+  const find = (re: RegExp) =>
+    paras.findIndex(para => re.test(para.text) && isMetaHeading(para.text));
+  const value = (re: RegExp): string => {
+    const index = find(re);
+    if (index < 0) return '';
+    const inline = collapse(paras[index].text.replace(re, ''));
+    if (inline) return inline;
+    const next = paras[index + 1];
+    return next && !isMetaHeading(next.text) ? next.text : '';
+  };
+
+  let genres = value(/^genres?\s*:?\s*/i);
+  if (!genres) {
+    // Older posts have no "Genre:" heading; the list sits right above "Author".
+    const authorIndex = find(/^author(?:\(s\))?\s*:?\s*/i);
+    const above = authorIndex > 0 ? paras[authorIndex - 1]?.text : '';
+    if (
+      above &&
+      !isMetaHeading(above) &&
+      above.length < 120 &&
+      /,/.test(above)
+    ) {
+      genres = above;
+    }
+  }
+
+  const synopsisIndex = find(/^sinopsis\b/i);
+  const parts: string[] = [];
+  if (synopsisIndex >= 0) {
+    const inline = collapse(
+      paras[synopsisIndex].text.replace(/^sinopsis\s*:?\s*/i, ''),
+    );
+    if (inline) parts.push(inline);
+    for (let i = synopsisIndex + 1; i < paras.length; i++) {
+      const para = paras[i];
+      if (para.hasLink || isMetaHeading(para.text) || TOC_LINE.test(para.text))
+        break;
+      parts.push(para.text);
+    }
+  }
+
+  const statusText = value(/^status\s*:?\s*/i);
+
+  // Layouts without <p> leave every field empty; retry on the flat text.
+  const plain = collapse(body.text());
+  const needsFallback = !parts.length && !genres && !statusText;
+  const fallbackGenre = needsFallback
+    ? metaText(plain, 'Genre') || genresBeforeAuthor(plain)
+    : '';
+  const fallbackSummary = needsFallback ? metaText(plain, 'Sinopsis') : '';
+
+  return {
+    summary: parts.length ? parts.join('\n\n') : fallbackSummary || undefined,
+    genres: genres || fallbackGenre || undefined,
+    author:
+      value(/^author(?:\(s\))?\s*:?\s*/i) ||
+      (needsFallback ? metaText(plain, 'Author') : '') ||
+      undefined,
+    artist:
+      value(/^(?:artist|illustrator|ilustrator)(?:\(s\))?\s*:?\s*/i) ||
+      (needsFallback ? metaText(plain, 'Artist|Illustrator|Ilustrator') : '') ||
+      undefined,
+    status: /complete|completed|tamat|selesai|ended/i.test(
+      statusText || (needsFallback ? metaText(plain, 'Status') : ''),
+    )
+      ? NovelStatus.Completed
+      : statusText || metaText(plain, 'Status')
+        ? NovelStatus.Ongoing
+        : NovelStatus.Unknown,
+  };
+};
+
+// The index post is the only non-chapter post whose body carries a synopsis;
+// try the oldest few candidates so a side-story post is never mistaken for it.
+// The markup splits the heading across spans ("Sinopsis</span><span>:"), so the
+// check must look at the parsed text, never at the raw HTML.
+const pickIndex = async (
+  posts: Post[],
+  fetch: (url: string) => Promise<string>,
+): Promise<{ post: Post; body: string } | undefined> => {
+  const candidates = posts
+    .filter(post => !CHAPTER_TITLE.test(post.title))
+    .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  for (const post of candidates.slice(0, 3)) {
+    const body = await fetch(post.path).catch(() => '');
+    if (!body) continue;
+    const $ = parseHTML(body);
+    const text = collapse($('.post-body.entry-content').first().text());
+    if (/sinopsis/i.test(text)) return { post, body };
+  }
+  return undefined;
+};
+
 // The theme renders every label/search hit as an <article> card, so one page
 // exposes far more posts than the JSON feed does.
 const olderPageUrl = (url: string, posts: Post[]): string => {
@@ -91,7 +274,7 @@ class ZeroKaitoPlugin implements Plugin.PluginBase {
   // Query keeps the icon URL stable per artwork: the app caches bitmaps by URL.
   icon = 'src/id/zerokaito/icon.png?v=4';
   site = SITE;
-  version = '1.0.4';
+  version = '1.0.5';
 
   private async fetchHtml(url: string, isSearch = false): Promise<string> {
     // A cold connection to Blogger sometimes dies before the TLS handshake
@@ -172,7 +355,7 @@ class ZeroKaitoPlugin implements Plugin.PluginBase {
       seen.add(label);
       items.push({
         name: label,
-        path: entryPath(entry),
+        path: labelPath(label),
         cover: hdCover(entry.media$thumbnail?.url),
       });
     }
@@ -185,7 +368,11 @@ class ZeroKaitoPlugin implements Plugin.PluginBase {
     for (const post of posts) {
       if (!post.label || seen.has(post.label)) continue;
       seen.add(post.label);
-      items.push({ name: post.label, path: post.path, cover: post.cover });
+      items.push({
+        name: post.label,
+        path: labelPath(post.label),
+        cover: post.cover,
+      });
     }
     return items;
   }
@@ -224,17 +411,22 @@ class ZeroKaitoPlugin implements Plugin.PluginBase {
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
     const cleanPath = novelPath.split('?')[0];
+    // The list uses stable label paths; library entries saved by older versions
+    // still point at a post path, which the path= feed can resolve.
+    const labelMatch = cleanPath.match(/\/search\/label\/(.+)$/i);
+    let label = labelMatch ? safeDecode(labelMatch[1]) : '';
 
-    // Posts carry no label widget; the path= feed resolves this exact entry,
-    // while q= can miss a post that sits below the first page of hits.
-    const self = (
-      await this.fetchFeed(
-        this.feedUrl(
-          `path=${encodeURIComponent(cleanPath)}&alt=json&fields=${FEED_FIELDS}`,
-        ),
-      )
-    )[0];
-    const label = self ? entryLabel(self) : '';
+    if (!label) {
+      const self = (
+        await this.fetchFeed(
+          this.feedUrl(
+            `path=${encodeURIComponent(cleanPath)}&alt=json&fields=${FEED_FIELDS}`,
+          ),
+        )
+      )[0];
+      label = self ? entryLabel(self) : '';
+    }
+
     if (!label) {
       throw createPluginError(PluginError.NovelNotFound, {
         url: this.resolveUrl(novelPath, true),
@@ -244,25 +436,43 @@ class ZeroKaitoPlugin implements Plugin.PluginBase {
     const posts = await this.listing(
       `${SITE}/search/label/${encodeURIComponent(label)}`,
     );
-    const chapters: Plugin.ChapterItem[] = posts
-      .map(post => {
-        const num =
-          post.title.match(/chapter\s*(\d+)/i)?.[1] ||
-          post.path.match(/chapter-(\d+)/i)?.[1];
-        return {
-          name: collapse(post.title),
-          path: post.path,
-          chapterNumber: num ? parseInt(num, 10) : undefined,
-          releaseTime: toDate(post.date),
-        };
-      })
-      .reverse();
+
+    // The index post carries the synopsis, so chapter posts can be told apart
+    // from it and the metadata can be read from one page.
+    const index = await pickIndex(posts, path =>
+      this.fetchHtml(this.resolveUrl(path)),
+    );
+    const $index = index ? parseHTML(index.body) : undefined;
+    const meta = $index ? metaFromIndex($index) : undefined;
+    const pageCover = $index
+      ? hdCover($index('.post-body.entry-content img').first().attr('src'))
+      : '';
+
+    // The listing is newest-first; reverse it into reading order.
+    const seen = new Set<string>();
+    const chapters: Plugin.ChapterItem[] = [];
+    for (const post of [...posts].reverse()) {
+      if (post.path === index?.post.path || seen.has(post.path)) continue;
+      seen.add(post.path);
+      // Chapter numbers repeat across volumes, so they cannot be the identity.
+      chapters.push({
+        name: cleanTitle(post.title),
+        path: post.path,
+        chapterNumber: chapters.length + 1,
+        releaseTime: toDate(post.date),
+      });
+    }
 
     return {
       name: label,
+      // The app stores the novel under the path it opened, so keep it stable.
       path: novelPath,
-      cover: posts[0]?.cover || '',
-      status: NovelStatus.Ongoing,
+      cover: pageCover || posts[0]?.cover || '',
+      author: meta?.author,
+      artist: meta?.artist,
+      summary: meta?.summary,
+      genres: meta?.genres,
+      status: meta?.status || NovelStatus.Unknown,
       chapters,
     };
   }

@@ -8,6 +8,10 @@ import esbuild from 'esbuild';
  * -> search. Catches sources that broke upstream, which the offline contract
  * check cannot see.
  *
+ * The first chapter must yield real text (>= MIN_TEXT characters). A bare
+ * "> 0" check once passed a chapter that only held a 6-character watermark,
+ * so the detail page looked fine while the reader was empty.
+ *
  * Usage:
  *   npm run test:smoke            # all plugins
  *   npm run test:smoke -- novelgo # one plugin (file name without .ts)
@@ -16,6 +20,11 @@ import esbuild from 'esbuild';
 const repoRoot = process.cwd();
 const pluginDir = path.join(repoRoot, 'plugins', 'indonesian');
 const only = process.argv.slice(2).find(arg => !arg.startsWith('--'));
+
+// A real chapter holds far more than a title or a site watermark.
+const MIN_TEXT = 300;
+// Popular feeds surface unreadable or half-published titles, so keep looking.
+const MAX_CHAPTER_TRIES = 4;
 
 const strip = html =>
   html
@@ -71,6 +80,8 @@ for (const file of files) {
     version: plugin.version,
     popular: 0,
     chapters: 0,
+    sinops: 0,
+    genre: 0,
     text: 0,
     search: 0,
     status: 'ok',
@@ -102,28 +113,39 @@ for (const file of files) {
     // (empty chapter list, untranslated placeholder), so try a few.
     let novel = null;
     let first = null;
+    let shortText = 0;
     let attempts = 0;
     for (const item of novels.slice(0, 3)) {
       const candidate = await plugin.parseNovel(item.path);
       if (!novel) novel = candidate;
       if (!candidate.chapters?.length) continue;
       novel = candidate;
-      for (const chapter of candidate.chapters.slice(0, 2)) {
-        if (attempts++ >= 4) break;
+      for (const chapter of candidate.chapters.slice(0, MAX_CHAPTER_TRIES)) {
+        if (attempts >= MAX_CHAPTER_TRIES * 2) break;
+        attempts++;
         const html = await plugin.parseChapter(chapter.path).catch(() => null);
-        if (html && strip(html).length) {
+        const length = html ? strip(html).length : 0;
+        if (length >= MIN_TEXT) {
           first = chapter;
-          row.text = strip(html).length;
+          row.text = length;
           break;
         }
+        shortText = Math.max(shortText, length);
       }
       if (first) break;
     }
 
     row.chapters = novel?.chapters?.length ?? 0;
+    row.sinops = (novel?.summary ?? '').trim().length;
+    row.genre = (novel?.genres ?? '')
+      .split(/[,;]/)
+      .map(genre => genre.trim())
+      .filter(Boolean).length;
     if (novel && !novel.cover) row.note = 'tanpa cover';
-    if (!first && novel?.chapters?.length) fail('bab pertama kosong');
-    else if (!first && novel) fail('tanpa daftar chapter');
+    if (!first && novel?.chapters?.length) {
+      row.text = shortText;
+      fail(`bab pertama ${shortText}char`);
+    } else if (!first && novel) fail('tanpa daftar chapter');
 
     const last = novel?.chapters?.at(-1);
     if (last && last !== first) {
@@ -132,7 +154,7 @@ for (const file of files) {
         .then(html => ({ length: strip(html).length }))
         .catch(error => ({ error: error.code ?? 'error' }));
       if ('error' in result) row.note = `${row.note} akhir ${result.error}`;
-      else if (result.length < 300)
+      else if (result.length < MIN_TEXT)
         row.note = `${row.note} akhir ${result.length}char`;
     }
   } catch (error) {
@@ -144,8 +166,13 @@ for (const file of files) {
     }
   }
 
+  // Some sources only publish in English (soafp), so a single Indonesian
+  // keyword reports a false "0 results". Try a few before giving up.
   try {
-    row.search = (await plugin.searchNovels('cinta', 1)).length;
+    for (const term of ['cinta', 'love', 'the']) {
+      row.search = (await plugin.searchNovels(term, 1)).length;
+      if (row.search) break;
+    }
   } catch (error) {
     if (row.status === 'ok') fail(`search: ${error.code ?? error.message}`);
   }
@@ -156,6 +183,8 @@ for (const file of files) {
     `v${row.version}`.padEnd(9),
     `pop ${String(row.popular).padStart(2)}`,
     `ch ${String(row.chapters).padStart(4)}`,
+    `sin ${String(row.sinops).padStart(4)}`,
+    `gen ${String(row.genre).padStart(2)}`,
     `txt ${String(row.text).padStart(5)}`,
     `srch ${String(row.search).padStart(2)}`,
     row.status === 'ok' ? row.note : `[${row.status}] ${row.note}`,
