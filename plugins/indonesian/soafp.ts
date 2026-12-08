@@ -63,9 +63,10 @@ const toDate = (text: string): string | undefined => {
 class SoafpPlugin implements Plugin.PluginBase {
   id = 'soafp.com';
   name = 'Soafp Translation';
-  icon = 'src/id/soafp/icon.png';
+  // Query keeps the icon URL stable per artwork: the app caches bitmaps by URL.
+  icon = 'src/id/soafp/icon.png?v=2';
   site = SITE;
-  version = '1.0.0';
+  version = '1.0.1';
 
   filters = {
     sort: {

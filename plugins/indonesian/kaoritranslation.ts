@@ -104,9 +104,10 @@ const seriesItem = (series: Series): Plugin.NovelItem => ({
 class KaoriTranslationPlugin implements Plugin.PluginBase {
   id = 'kaoritranslation.blogspot.com';
   name = 'Kaori Translation';
-  icon = 'src/id/kaoritranslation/icon.png';
+  // Query keeps the icon URL stable per artwork: the app caches bitmaps by URL.
+  icon = 'src/id/kaoritranslation/icon.png?v=2';
   site = SITE;
-  version = '1.1.0';
+  version = '1.1.1';
 
   // A cold connection to Blogger sometimes dies before the TLS handshake
   // finishes, which shows up as a raw fetch failure; one retry is enough.
