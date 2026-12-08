@@ -15,6 +15,10 @@ const PAGE_SIZE = 150;
 
 const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+// Feed thumbnails are 72px; Blogger serves a bigger rendition of the same file.
+const hdCover = (url?: string) =>
+  url ? url.replace(/\/(?:s|w)\d+(?:-[^/]*)?\/([^/]+)$/, '/s640/$1') : '';
+
 type FeedEntry = {
   title: { $t: string };
   published?: { $t: string };
@@ -48,9 +52,9 @@ class ZeroKaitoPlugin implements Plugin.PluginBase {
   id = 'zerokaito.blogspot.com';
   name = 'Kaito Novel';
   // Query keeps the icon URL stable per artwork: the app caches bitmaps by URL.
-  icon = 'src/id/zerokaito/icon.png?v=3';
+  icon = 'src/id/zerokaito/icon.png?v=4';
   site = SITE;
-  version = '1.0.2';
+  version = '1.0.3';
 
   private async fetchFeed(url: string, isSearch = false): Promise<FeedEntry[]> {
     const res = await fetchApi(url);
@@ -76,7 +80,7 @@ class ZeroKaitoPlugin implements Plugin.PluginBase {
       items.push({
         name: label,
         path: entryPath(entry),
-        cover: entry.media$thumbnail?.url || '',
+        cover: hdCover(entry.media$thumbnail?.url),
       });
     }
     return items;
@@ -164,7 +168,9 @@ class ZeroKaitoPlugin implements Plugin.PluginBase {
       });
 
     const cover =
-      all[0]?.media$thumbnail?.url || $('img').first().attr('src') || '';
+      hdCover(all[0]?.media$thumbnail?.url) ||
+      $('img').first().attr('src') ||
+      '';
 
     return {
       name: label,

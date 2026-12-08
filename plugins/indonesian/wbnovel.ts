@@ -25,9 +25,9 @@ const YEAR_REGEX = /tahun|year/i;
 class WBNovelPlugin implements Plugin.PluginBase {
   id = 'wbnovel';
   name = 'WBNovel';
-  icon = 'src/id/wbnovel/icon.png';
+  icon = 'src/id/wbnovel/icon.png?v=4';
   site = 'https://wbnovel.com/';
-  version = '2.4.4';
+  version = '2.4.5';
 
   private dateCache = new Map<string, string>();
 

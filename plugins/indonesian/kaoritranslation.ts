@@ -28,6 +28,10 @@ const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 const deaccent = (text: string) =>
   text.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
+// Feed thumbnails are 72px; Blogger serves a bigger rendition of the same file.
+const hdCover = (url?: string) =>
+  url ? url.replace(/\/(?:s|w)\d+(?:-[^/]*)?\/([^/]+)$/, '/s640/$1') : '';
+
 const stripIndexSuffix = (name: string) =>
   collapse(name)
     .replace(
@@ -105,9 +109,9 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
   id = 'kaoritranslation.blogspot.com';
   name = 'Kaori Translation';
   // Query keeps the icon URL stable per artwork: the app caches bitmaps by URL.
-  icon = 'src/id/kaoritranslation/icon.png?v=2';
+  icon = 'src/id/kaoritranslation/icon.png?v=4';
   site = SITE;
-  version = '1.1.1';
+  version = '1.1.2';
 
   // A cold connection to Blogger sometimes dies before the TLS handshake
   // finishes, which shows up as a raw fetch failure; one retry is enough.
@@ -157,7 +161,7 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
         series.index = entryPath(entry);
       }
       if (!series.cover && entry.media$thumbnail?.url) {
-        series.cover = entry.media$thumbnail.url;
+        series.cover = hdCover(entry.media$thumbnail.url);
       }
       const published = entry.published?.$t || '';
       if (published > series.latest) series.latest = published;
@@ -259,7 +263,7 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
       if (!label || covers.has(label) || SKIP_LABELS.has(label.toLowerCase())) {
         continue;
       }
-      covers.set(label, entry.media$thumbnail?.url || '');
+      covers.set(label, hdCover(entry.media$thumbnail?.url));
       labels.push(label);
     }
     const kept = labels.filter(
@@ -492,7 +496,8 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
     return {
       name: stripIndexSuffix(label || title) || 'Tanpa Judul',
       path: indexPath || novelPath,
-      cover: known?.cover || entries[0]?.media$thumbnail?.url || pageCover,
+      cover:
+        known?.cover || hdCover(entries[0]?.media$thumbnail?.url) || pageCover,
       author: author || undefined,
       artist: artist || undefined,
       summary: sinopsis || undefined,

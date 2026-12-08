@@ -40,8 +40,8 @@ import {
 class MeioNovel implements Plugin.PagePlugin {
   id = 'meionovel';
   name = 'MeioNovel';
-  version = '3.0.2';
-  icon = 'src/id/meionovel/icon.png';
+  version = '3.0.3';
+  icon = 'src/id/meionovel/icon.png?v=4';
   site = 'https://meionovels.com/';
   private cookies: Record<string, string> = {};
 

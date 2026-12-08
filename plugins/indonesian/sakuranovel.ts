@@ -63,9 +63,9 @@ const WEBVIEW_USER_AGENT =
 class SakuraNovel implements Plugin.PluginBase {
   id = 'sakura.id';
   name = 'SakuraNovel';
-  icon = 'src/id/sakuranovel/icon.png';
+  icon = 'src/id/sakuranovel/icon.png?v=4';
   site = 'https://sakuranovel.id/';
-  version = '1.1.1';
+  version = '1.1.2';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,

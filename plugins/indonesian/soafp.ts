@@ -64,9 +64,9 @@ class SoafpPlugin implements Plugin.PluginBase {
   id = 'soafp.com';
   name = 'Soafp Translation';
   // Query keeps the icon URL stable per artwork: the app caches bitmaps by URL.
-  icon = 'src/id/soafp/icon.png?v=2';
+  icon = 'src/id/soafp/icon.png?v=4';
   site = SITE;
-  version = '1.0.1';
+  version = '1.0.2';
 
   filters = {
     sort: {

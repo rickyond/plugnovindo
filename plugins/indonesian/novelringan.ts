@@ -42,9 +42,9 @@ const decodeBase64Utf8 = (input: string): string => {
 class NovelRingan implements Plugin.PluginBase {
   id = 'novelringan.com';
   name = 'NovelRingan';
-  icon = 'src/id/novelringan/icon.png';
+  icon = 'src/id/novelringan/icon.png?v=4';
   site = 'https://novelringan.com/';
-  version = '1.1.8';
+  version = '1.1.9';
   coverUriPrefix = 'https://i0.wp.com/novelringan.com/wp-content/uploads/';
 
   private resolveCover(sxrx?: string): string | undefined {

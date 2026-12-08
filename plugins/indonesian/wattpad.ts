@@ -67,9 +67,9 @@ const CATEGORIES: [number, string][] = [
 class WattpadPlugin implements Plugin.PluginBase {
   id = 'wattpad';
   name = 'Wattpad';
-  icon = 'src/id/wattpad/icon.png';
+  icon = 'src/id/wattpad/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.0';
+  version = '1.0.1';
 
   private async fetchJson<T>(url: string): Promise<T> {
     const res = await fetchApi(url, {

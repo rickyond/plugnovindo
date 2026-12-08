@@ -59,9 +59,9 @@ const PAGE_SIZE = 24;
 class ArchivesNovelPlugin implements Plugin.PluginBase {
   id = 'archtranslation';
   name = 'Archives Novel';
-  icon = 'src/id/archtranslation/icon.png';
+  icon = 'src/id/archtranslation/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.0';
+  version = '1.0.1';
 
   private catalogCache?: Promise<ApiNovel[]>;
 

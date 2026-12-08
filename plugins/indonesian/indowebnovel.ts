@@ -9,9 +9,9 @@ import { Filters, FilterTypes } from '@libs/filterInputs';
 class IndoWebNovel implements Plugin.PluginBase {
   id = 'IDWN.id';
   name = 'IndoWebNovel';
-  icon = 'src/id/indowebnovel/icon.png';
+  icon = 'src/id/indowebnovel/icon.png?v=4';
   site = 'https://indowebnovel.id/';
-  version = '1.3.5';
+  version = '1.3.6';
 
   private headers = {
     'User-Agent':

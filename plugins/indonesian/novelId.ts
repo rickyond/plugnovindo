@@ -17,9 +17,9 @@ const SITE = 'https://novelid.org';
 class NovelIdPlugin implements Plugin.PagePlugin {
   id = 'novelId';
   name = 'NovelID';
-  icon = 'src/id/novelId/icon.png';
+  icon = 'src/id/novelId/icon.png?v=4';
   site = SITE;
-  version = '1.0.6';
+  version = '1.0.7';
 
   private async fetchHtml(
     url: string,

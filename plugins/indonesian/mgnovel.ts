@@ -17,9 +17,9 @@ const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 class MgNovelPlugin implements Plugin.PluginBase {
   id = 'mgnovel.id';
   name = 'MGNovel';
-  icon = 'src/id/mgnovel/icon.png';
+  icon = 'src/id/mgnovel/icon.png?v=4';
   site = SITE;
-  version = '1.0.0';
+  version = '1.0.1';
 
   private async fetchHtml(url: string, isSearch = false): Promise<string> {
     const res = await fetchApi(url);

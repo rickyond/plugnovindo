@@ -22,9 +22,9 @@ type NoveilsChapterItem = {
 class NovelGoPlugin implements Plugin.PluginBase {
   id = 'novelgo.id';
   name = 'NovelGo';
-  icon = 'src/id/novelgo/icon.png';
+  icon = 'src/id/novelgo/icon.png?v=4';
   site = 'https://novelgo.id/';
-  version = '1.0.4';
+  version = '1.0.5';
 
   private toAbsoluteUrl(path: string): string {
     if (/^https?:\/\//i.test(path)) return path;

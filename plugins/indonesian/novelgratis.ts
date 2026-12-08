@@ -30,9 +30,9 @@ const toDate = (text: string): string | undefined => {
 class NovelGratisPlugin implements Plugin.PluginBase {
   id = 'novelgratis';
   name = 'NovelGratis';
-  icon = 'src/id/novelgratis/icon.png';
+  icon = 'src/id/novelgratis/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.0';
+  version = '1.0.1';
 
   private async fetchHtml(
     url: string,

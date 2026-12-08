@@ -28,9 +28,9 @@ const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 class RanahNovelPlugin implements Plugin.PluginBase {
   id = 'ranahnovel';
   name = 'RanahNovel';
-  icon = 'src/id/ranahnovel/icon.png';
+  icon = 'src/id/ranahnovel/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.2';
+  version = '1.0.3';
 
   private async fetchHtml(
     url: string,
