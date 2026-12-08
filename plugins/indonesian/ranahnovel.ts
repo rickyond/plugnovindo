@@ -30,7 +30,7 @@ class RanahNovelPlugin implements Plugin.PluginBase {
   name = 'RanahNovel';
   icon = 'src/id/ranahnovel/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.3';
+  version = '1.0.4';
 
   private async fetchHtml(
     url: string,
@@ -209,6 +209,10 @@ class RanahNovelPlugin implements Plugin.PluginBase {
     const $ = parseHTML(html);
     const content = $('.chapter-content').first();
 
+    // Free chapters past the open window are time-locked behind a login.
+    if (!content.length && $('.wait-lock').length) {
+      throw createPluginError(PluginError.AuthRequired, { url });
+    }
     if (!content.length) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }
