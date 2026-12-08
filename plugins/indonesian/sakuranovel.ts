@@ -8,6 +8,7 @@ import {
   assertNoChallenge,
   checkResponse,
   createPluginError,
+  isChallengeHtml,
   type PluginErrorCode,
 } from '@libs/pluginError';
 
@@ -20,12 +21,18 @@ const CHAPTER_CONTENT_SELECTORS = [
 // Promo paragraph the site injects into chapter bodies; rewordings only need updating here.
 const PROMO_TEXT = 'Baca novel lain di sakuranovel';
 
+// Cloudflare treats the app's default `; wv)` WebView UA more harshly than a
+// regular Chrome Android UA, so the hidden WebView presents the latter.
+const WEBVIEW_USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+
 class SakuraNovel implements Plugin.PluginBase {
   id = 'sakura.id';
   name = 'SakuraNovel';
   icon = 'src/id/sakuranovel/icon.png';
   site = 'https://sakuranovel.id/';
-  version = '1.0.9';
+  version = '1.1.0';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,
@@ -114,46 +121,18 @@ class SakuraNovel implements Plugin.PluginBase {
         // `article` also matches the theme sidebar, so it can resolve while
         // the challenge is still rendering; give the page time to settle.
         waitForSelector: 'article, .entry-content, .series-synops',
-        timeoutMs: 25000,
-        settleMs: 3000,
+        timeoutMs: 45000,
+        settleMs: 2500,
+        userAgent: WEBVIEW_USER_AGENT,
       });
-      return result.ok && result.html ? result.html : undefined;
+      // The hidden WebView reports ok=false when the selector never matches
+      // (e.g. the layout changed), yet still returns the fully loaded HTML.
+      // Keep it whenever it is not a challenge page.
+      if (result.html && !isChallengeHtml(result.html)) return result.html;
+      return undefined;
     } catch {
       return undefined;
     }
-  }
-
-  /**
-   * Chapter pages sit behind a Cloudflare challenge for plain requests, while
-   * the site's own WordPress REST endpoint stays open and serves the same
-   * rendered chapter body.
-   */
-  private async fetchRenderedChapter(
-    slug: string,
-  ): Promise<string | undefined> {
-    let decoded = slug;
-    try {
-      decoded = decodeURIComponent(slug);
-    } catch {
-      // Keep malformed escape sequences as-is.
-    }
-    const response = await fetchApi(
-      `${this.site}wp-json/wp/v2/posts?slug=${encodeURIComponent(decoded)}&_fields=content,excerpt`,
-      { headers: { Accept: 'application/json' } },
-    );
-    if (!response.ok) return undefined;
-    const posts = (await response.json()) as {
-      content?: { rendered?: string };
-      excerpt?: { rendered?: string };
-    }[];
-    const post = posts[0];
-    // The site stores the opening passage in the excerpt; content is empty.
-    // ponytail: excerpt is only the chapter opening; full text needs the page.
-    return (
-      post?.content?.rendered?.trim() ||
-      post?.excerpt?.rendered?.trim() ||
-      undefined
-    );
   }
 
   parseNovels(loadedCheerio: CheerioAPI) {
@@ -289,16 +268,10 @@ class SakuraNovel implements Plugin.PluginBase {
     const url = /^https?:\/\//i.test(chapterPath)
       ? chapterPath
       : this.site + chapterPath.replace(/^\/+/, '');
-    const slug = chapterPath
-      .split(/[?#]/)[0]
-      .replace(/\/+$/, '')
-      .split('/')
-      .pop();
 
     // Full chapter lives only on the page itself (REST content is empty;
     // excerpt is just the opening). Scraping goes through fetchHtml, which
     // falls back to WebView when Cloudflare blocks the request.
-    let body: string;
     const scrape = (html: string): string | undefined => {
       const loadedCheerio = parseHTML(html);
       loadedCheerio('script, style, ins, noscript').remove();
@@ -340,53 +313,17 @@ class SakuraNovel implements Plugin.PluginBase {
       return sanitizeContent(loadedCheerio, legacy, { baseUrl: url });
     };
 
-    try {
-      body = await this.fetchHtml(url, {
-        notFoundCode: PluginError.ChapterNotFound,
-      });
-    } catch (error) {
-      const code = (error as { code?: PluginErrorCode }).code;
-      if (
-        slug &&
-        (code === PluginError.Captcha || code === PluginError.Cloudflare)
-      ) {
-        // fetchHtml already tried WebView once; retry it here explicitly
-        // before settling for the REST excerpt (the chapter opening only).
-        const webviewHtml = await this.fetchViaWebview(url).catch(
-          () => undefined,
-        );
-        if (webviewHtml) {
-          const scraped = scrape(webviewHtml);
-          if (scraped) return scraped;
-        }
-        const rendered = await this.fetchRenderedChapter(slug).catch(
-          () => undefined,
-        );
-        if (rendered) {
-          const $ = parseHTML(rendered);
-          $(`p:contains('${PROMO_TEXT}')`).remove();
-          const chapterText = sanitizeContent($, $('body'), { baseUrl: url });
-          if (chapterText) return chapterText;
-        }
-      }
-      throw error;
-    }
+    // fetchHtml already falls back to the hidden WebView on a challenge.
+    // Never substitute the REST excerpt: it is only the chapter opening and
+    // silently truncates the text. A clear Captcha error lets the app offer
+    // "Open in WebView", after which the shared cookies let this path work.
+    const body = await this.fetchHtml(url, {
+      notFoundCode: PluginError.ChapterNotFound,
+    });
 
     const scraped = scrape(body);
     if (scraped) return scraped;
 
-    // Last resort: the REST excerpt (chapter opening) beats an empty error.
-    if (slug) {
-      const rendered = await this.fetchRenderedChapter(slug).catch(
-        () => undefined,
-      );
-      if (rendered) {
-        const $ = parseHTML(rendered);
-        $(`p:contains('${PROMO_TEXT}')`).remove();
-        const chapterText = sanitizeContent($, $('body'), { baseUrl: url });
-        if (chapterText) return chapterText;
-      }
-    }
     throw createPluginError(PluginError.EmptyContent, { url });
   }
 

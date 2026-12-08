@@ -39,9 +39,12 @@ type FeedJson = {
   };
 };
 
-// The index post title carries no chapter keyword; chapter posts do.
+// The index post title carries no chapter keyword; chapter posts do. The
+// site writes the illustration post as "Illustrasi" (double l).
 const isChapterTitle = (title: string) =>
-  /chapter|prolog|epilog|interlude|ilustrasi|afterword|oneshot/i.test(title);
+  /chapter|prolog|epilog|interlude|illustrasi|ilustrasi|afterword|oneshot|volume\s*\d+\s*$/i.test(
+    title,
+  );
 
 // One entry per series label; the item opens the series index post, so
 // prefer an index-like entry and otherwise keep the first seen entry.
@@ -79,7 +82,7 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
   name = 'Kaori Translation';
   icon = 'src/id/kaoritranslation/icon.png';
   site = SITE;
-  version = '1.0.1';
+  version = '1.0.2';
 
   private async fetchHtml(url: string, isSearch = false): Promise<string> {
     const res = await fetchApi(url);
@@ -124,48 +127,17 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
   }
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
-    const url = this.resolveUrl(novelPath);
-    const body = await this.fetchHtml(url);
-    const $ = parseHTML(body);
+    const cleanPath = novelPath.split('?')[0];
+    const body = await this.fetchHtml(this.resolveUrl(novelPath));
+    const first = parseHTML(body);
 
     const title =
-      $('h1.entry-title').first().text().trim() ||
-      $('title').first().text().trim() ||
+      first('h1.entry-title').first().text().trim() ||
+      first('title').first().text().trim() ||
       'Tanpa Judul';
-
-    const postBody = $('.post-body.entry-content').first();
-    const cover = postBody.find('img').first().attr('src') || '';
-
-    // Cheerio text() concatenates adjacent elements without spaces, so a
-    // label's capital letter sits right after the previous value's last
-    // char; require that transition (or a separator) before each label.
-    const plain = collapse(postBody.text());
-    const META_LABELS =
-      'Judul Lain|Genre|Author|Artist|Type|Status In COO|Year|Source|Sinopsis';
-    const metaLine = (label: string): string => {
-      const re = new RegExp(
-        `(?:^|(?<=[a-z\\s:.,]))${label}:\\s*([^]*?)(?=(?:${META_LABELS}):|$)`,
-        'i',
-      );
-      const m = plain.match(re);
-      return m ? collapse(m[1]) : '';
-    };
-
-    const genres = metaLine('Genre');
-    const author = metaLine('Author');
-    const artist = metaLine('Artist');
-    const sinopsis = metaLine('Sinopsis');
-    const type = metaLine('Type');
-    const statusText = metaLine('Status In COO');
-    const status = /complete|tamat|selesai/i.test(statusText)
-      ? NovelStatus.Completed
-      : statusText
-        ? NovelStatus.Ongoing
-        : NovelStatus.Unknown;
 
     // The series label drives the chapter list; resolve it from the feed
     // entry whose URL matches this post (posts carry no label widget).
-    const cleanPath = novelPath.split('?')[0];
     const { entries: byTitle } = await this.fetchFeedPage(
       `${SITE}/feeds/posts/default?q=${encodeURIComponent(title)}` +
         `&alt=json&max-results=30` +
@@ -184,6 +156,7 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
 
     const chapters: Plugin.ChapterItem[] = [];
     const seen = new Set<string>();
+    let indexEntry: FeedEntry | undefined;
     if (label) {
       // All label posts, oldest first; the index post itself is excluded.
       // Blogger silently caps a label feed below max-results=150, so page
@@ -199,11 +172,20 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
         all.push(...entries);
         if (entries.length < LABEL_PAGE) break;
       }
+      // The label feed also holds the series index post; it is the canonical
+      // entry point and carries the cover.
+      indexEntry = all.find(entry => !isChapterTitle(entry.title.$t));
+      const indexPath = indexEntry
+        ? (indexEntry.link.find(l => l.rel === 'alternate')?.href || '')
+            .replace(SITE, '')
+            .split('?')[0]
+        : '';
+
       for (const entry of [...all].reverse()) {
         const path = (entry.link.find(l => l.rel === 'alternate')?.href || '')
           .replace(SITE, '')
           .split('?')[0];
-        if (!path || path === cleanPath || seen.has(path)) continue;
+        if (!path || path === indexPath || seen.has(path)) continue;
         seen.add(path);
         const name = collapse(entry.title.$t);
         const num =
@@ -217,6 +199,50 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
         });
       }
     }
+
+    const indexPath =
+      indexEntry &&
+      (indexEntry.link.find(l => l.rel === 'alternate')?.href || '')
+        .replace(SITE, '')
+        .split('?')[0];
+
+    // Searches can land on a chapter post, which has no info block; the
+    // series index post carries the metadata, so parse that page instead.
+    const detailBody =
+      indexPath && indexPath !== cleanPath
+        ? await this.fetchHtml(this.resolveUrl(indexPath)).catch(() => body)
+        : body;
+    const $ = detailBody === body ? first : parseHTML(detailBody);
+
+    const postBody = $('.post-body.entry-content').first();
+    const cover = postBody.find('img').first().attr('src') || '';
+
+    // Cheerio text() concatenates adjacent elements without spaces, so a
+    // label's capital letter sits right after the previous value's last
+    // char; require that transition (or a separator) before each label.
+    const plain = collapse(postBody.text());
+    const META_LABELS =
+      'Judul Lain|Genre|Author|Artist|Type|Status In COO|Year|Source|Sinopsis';
+    const metaLine = (metaLabel: string): string => {
+      const re = new RegExp(
+        `(?:^|(?<=[a-z\\s:.,]))${metaLabel}:\\s*([^]*?)(?=(?:${META_LABELS}):|$)`,
+        'i',
+      );
+      const m = plain.match(re);
+      return m ? collapse(m[1]) : '';
+    };
+
+    const genres = metaLine('Genre');
+    const author = metaLine('Author');
+    const artist = metaLine('Artist');
+    const sinopsis = metaLine('Sinopsis');
+    const type = metaLine('Type');
+    const statusText = metaLine('Status In COO');
+    const status = /complete|tamat|selesai/i.test(statusText)
+      ? NovelStatus.Completed
+      : statusText
+        ? NovelStatus.Ongoing
+        : NovelStatus.Unknown;
 
     // Fallback only when the label lookup failed: "Chapter N" anchors in
     // the index body.
@@ -237,10 +263,12 @@ class KaoriTranslationPlugin implements Plugin.PluginBase {
       });
     }
 
+    // The label is the clean series name; the index post title carries the
+    // "[LN] Bahasa Indonesia" suffix this plugin used to expose.
     return {
-      name: stripIndexSuffix(title),
-      path: novelPath,
-      cover,
+      name: stripIndexSuffix(label || title),
+      path: indexPath || novelPath,
+      cover: indexEntry?.media$thumbnail?.url || cover,
       author: author || undefined,
       artist: artist || undefined,
       summary: sinopsis || undefined,

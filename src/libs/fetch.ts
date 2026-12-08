@@ -8,6 +8,7 @@ export type WebviewFetchOptions = {
   waitForSelector?: string;
   timeoutMs?: number;
   settleMs?: number;
+  userAgent?: string;
 };
 
 export type WebviewFetchResult = {
