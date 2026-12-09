@@ -11,7 +11,7 @@ class IndoWebNovel implements Plugin.PluginBase {
   name = 'IndoWebNovel';
   icon = 'src/id/indowebnovel/icon.png?v=4';
   site = 'https://indowebnovel.id/';
-  version = '1.3.6';
+  version = '1.3.7';
 
   private headers = {
     'User-Agent':
@@ -374,6 +374,18 @@ class IndoWebNovel implements Plugin.PluginBase {
         { status: 200 },
       );
     }
+
+    // The site stores the story inside `<div id="chapterhidden"
+    // class="hidden">` and reveals it with its own script. The LNReader
+    // reader stylesheet treats `.hidden` as `visibility: hidden`, so the
+    // chapter would open completely blank. Drop the site-only class and
+    // the `hidden` attribute from the body (and the host itself) before
+    // sanitization, which also discards `[hidden]` elements.
+    chapter.removeClass('hidden').removeAttr('hidden');
+    chapter.find('.hidden, [hidden]').each((_, el) => {
+      const node = loadedCheerio(el);
+      node.removeClass('hidden').removeAttr('hidden');
+    });
 
     // Shared sanitization: hidden elements, rogue tags, decoy divs, unsafe
     // attributes and invalid XML characters are all removed here
