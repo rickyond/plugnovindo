@@ -10,5 +10,6 @@ dist
 total.svg
 .DS_Store
 
-# Agent tooling workdir (duplicate of tracked .commandcode/skills)
+# Agent tooling workdirs (kept locally, not part of the plugin build)
 .claude
+.commandcode
