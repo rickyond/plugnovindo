@@ -1,1 +1,0 @@
-export { isUrlAbsolute } from './utils';
