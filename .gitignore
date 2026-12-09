@@ -9,3 +9,6 @@ node_modules
 dist
 total.svg
 .DS_Store
+
+# Agent tooling workdir (duplicate of tracked .commandcode/skills)
+.claude
