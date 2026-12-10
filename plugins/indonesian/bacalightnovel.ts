@@ -1,6 +1,6 @@
 import { load } from 'cheerio';
 import { Parser } from 'htmlparser2';
-import { fetchApi } from '@libs/fetch';
+import { fetchApi, fetchViaWebview } from '@libs/fetch';
 import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { NovelStatus } from '@libs/novelStatus';
@@ -10,20 +10,70 @@ import {
   assertNoChallenge,
   checkResponse,
   createPluginError,
+  isChallengeHtml,
   type PluginErrorCode,
 } from '@libs/pluginError';
+
+// Cloudflare treats the app's default WebView UA more harshly than a
+// regular Chrome Android UA, so the hidden WebView presents the latter.
+const WEBVIEW_USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 
 class BacaLightNovelPlugin implements Plugin.PluginBase {
   id = 'bacalightnovel';
   name = 'Baca Light Novel';
   icon = 'src/id/bacalightnovel/icon.png?v=4';
   site = 'https://bacalightnovel.co/';
-  version = '1.1.17';
+  version = '1.1.18';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,
     },
   };
+
+  private async fetchHtml(
+    url: string,
+    options?: { search?: boolean; notFoundCode?: PluginErrorCode },
+  ): Promise<string> {
+    try {
+      const result = await fetchApi(url);
+      const body = await result.text();
+      assertNoChallenge(body, url, result.url);
+      checkResponse(result, options);
+      return body;
+    } catch (error) {
+      const code = (error as { code?: PluginErrorCode }).code;
+      if (code === PluginError.Captcha || code === PluginError.Cloudflare) {
+        const html = await this.fetchViaWebview(url);
+        if (html) {
+          assertNoChallenge(html, url, url);
+          return html;
+        }
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * The hidden WebView never completes an interactive challenge on its own;
+   * once the user passes it once, the app shares those cookies with fetchApi.
+   */
+  private async fetchViaWebview(url: string): Promise<string | undefined> {
+    try {
+      const result = await fetchViaWebview(url, {
+        waitForSelector:
+          'article, .eplister, .spe, .serl, .sertostat, .ts-post-image',
+        timeoutMs: 45000,
+        settleMs: 2500,
+        userAgent: WEBVIEW_USER_AGENT,
+      });
+      if (result.html && !isChallengeHtml(result.html)) return result.html;
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
 
   private async resolveCoverAsDataUri(url: string): Promise<string> {
     if (!url || !url.startsWith('http') || url.startsWith('data:')) return url;
@@ -83,11 +133,7 @@ class BacaLightNovelPlugin implements Plugin.PluginBase {
     url: string,
     options?: { search?: boolean; notFoundCode?: PluginErrorCode },
   ): Promise<string> {
-    const res = await fetchApi(url);
-    const html = await res.text();
-    assertNoChallenge(html, url, res.url);
-    checkResponse(res, options);
-    return html;
+    return this.fetchHtml(url, options);
   }
 
   private extractCover(
