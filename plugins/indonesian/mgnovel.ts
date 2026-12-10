@@ -19,7 +19,7 @@ class MgNovelPlugin implements Plugin.PluginBase {
   name = 'MGNovel';
   icon = 'src/id/mgnovel/icon.png?v=4';
   site = SITE;
-  version = '1.0.1';
+  version = '1.0.2';
 
   private async fetchHtml(url: string, isSearch = false): Promise<string> {
     const res = await fetchApi(url);
@@ -156,7 +156,27 @@ class MgNovelPlugin implements Plugin.PluginBase {
     if (!html) {
       throw createPluginError(PluginError.EmptyContent, { url });
     }
-    return html;
+    // Convert <br>-based layout to <p> paragraphs for better TTS:
+    // - Replace double <br><br> with </p><p>
+    // - Wrap remaining content in <p>
+    // - Remove leading/trailing <br>
+    return this.brToParagraphs(html);
+  }
+
+  private brToParagraphs(html: string): string {
+    // Normalize <br> variants
+    let h = html.replace(/<br\s*\/?>/gi, '<br>');
+    // Remove leading/trailing <br>
+    h = h.replace(/^(<br>\s*)+|(<br>\s*)+$/gi, '');
+    // Double <br> -> paragraph break
+    h = h.replace(/(<br>\s*){2,}/gi, '</p><p>');
+    // Wrap in <p> if not already wrapped
+    if (!/^<p\b/i.test(h.trim())) {
+      h = '<p>' + h + '</p>';
+    }
+    // Clean empty paragraphs
+    h = h.replace(/<p>\s*<\/p>/gi, '');
+    return h;
   }
 
   async searchNovels(
