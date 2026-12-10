@@ -5,8 +5,10 @@ import { NovelStatus } from '@libs/novelStatus';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import {
   PluginError,
+  assertNoChallenge,
   checkResponse,
   createPluginError,
+  type PluginErrorCode,
 } from '@libs/pluginError';
 
 const SITE = 'https://www.wattpad.com';
@@ -69,14 +71,20 @@ class WattpadPlugin implements Plugin.PluginBase {
   name = 'Wattpad';
   icon = 'src/id/wattpad/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.1';
+  version = '1.0.2';
 
   private async fetchJson<T>(url: string): Promise<T> {
     const res = await fetchApi(url, {
       headers: { Accept: 'application/json' },
     });
+    const text = await res.text();
+    assertNoChallenge(text, url, res.url);
     checkResponse(res);
-    return (await res.json()) as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw createPluginError(PluginError.InvalidResponse, { url });
+    }
   }
 
   private toCards(payload: ApiList): Plugin.NovelItem[] {
@@ -158,6 +166,7 @@ class WattpadPlugin implements Plugin.PluginBase {
     const res = await fetchApi(url, {
       headers: { Accept: 'application/json' },
     });
+    const text = await res.text();
     // Wattpad answers 400 (not 404) for story ids that no longer exist.
     if (res.status === 400 || res.status === 404) {
       throw createPluginError(PluginError.NovelNotFound, {
@@ -165,8 +174,14 @@ class WattpadPlugin implements Plugin.PluginBase {
         url: `${SITE}/story/${id}`,
       });
     }
+    assertNoChallenge(text, url, res.url);
     checkResponse(res);
-    const story = (await res.json()) as ApiStory;
+    let story: ApiStory;
+    try {
+      story = JSON.parse(text) as ApiStory;
+    } catch {
+      throw createPluginError(PluginError.InvalidResponse, { url });
+    }
 
     const chapters: Plugin.ChapterItem[] = (story.parts || [])
       .filter(part => part.id && !(part as { draft?: boolean }).draft)
@@ -197,12 +212,15 @@ class WattpadPlugin implements Plugin.PluginBase {
       });
     }
 
-    const res = await fetchApi(`${SITE}/apiv2/storytext?id=${partId}`);
+    const url = `${SITE}/apiv2/storytext?id=${partId}`;
+    const res = await fetchApi(url);
     const body = await res.text();
-    if (!res.ok || !body.trim().startsWith('<')) {
+    assertNoChallenge(body, url, res.url);
+    checkResponse(res, { notFoundCode: PluginError.ChapterNotFound });
+    if (!body.trim().startsWith('<')) {
       throw createPluginError(PluginError.ChapterNotFound, {
         status: res.status,
-        url: `${SITE}/${partId}`,
+        url,
       });
     }
 

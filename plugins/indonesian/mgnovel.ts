@@ -3,6 +3,7 @@ import { fetchApi } from '@libs/fetch';
 import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { NovelStatus } from '@libs/novelStatus';
+import { Filters, FilterTypes } from '@libs/filterInputs';
 import {
   assertNoChallenge,
   checkResponse,
@@ -19,7 +20,7 @@ class MgNovelPlugin implements Plugin.PluginBase {
   name = 'MGNovel';
   icon = 'src/id/mgnovel/icon.png?v=4';
   site = SITE;
-  version = '1.0.2';
+  version = '1.0.3';
 
   private async fetchHtml(url: string, isSearch = false): Promise<string> {
     const res = await fetchApi(url);
@@ -52,22 +53,22 @@ class MgNovelPlugin implements Plugin.PluginBase {
 
   async popularNovels(
     pageNo: number,
-    { showLatestNovels }: Plugin.PopularNovelsOptions,
+    {
+      showLatestNovels,
+      filters,
+    }: Plugin.PopularNovelsOptions<typeof this.filters>,
   ): Promise<Plugin.NovelItem[]> {
-    if (showLatestNovels) {
-      const body = await this.fetchHtml(
-        `${SITE}/search.php?latest=1&page=${pageNo}`,
-      );
-      return this.parseCards(parseHTML(body));
-    }
-    if (pageNo === 1) {
-      const body = await this.fetchHtml(`${SITE}/`);
-      const homeItems = this.parseCards(parseHTML(body));
-      if (homeItems.length) return homeItems;
-    }
-    const body = await this.fetchHtml(
-      `${SITE}/search.php?popular=1&page=${pageNo}`,
-    );
+    const page = Math.max(1, pageNo);
+    const genre = filters?.genre?.value || '';
+    const status = filters?.status?.value || '';
+    const sort = showLatestNovels ? 'latest=1' : 'popular=1';
+
+    const params = new URLSearchParams({ [sort]: '1', page: String(page) });
+    if (genre) params.set('genre', genre);
+    if (status) params.set('status', status);
+
+    const url = `${SITE}/search.php?${params.toString()}`;
+    const body = await this.fetchHtml(url);
     return this.parseCards(parseHTML(body));
   }
 
@@ -192,6 +193,52 @@ class MgNovelPlugin implements Plugin.PluginBase {
     if (path.startsWith('http')) return path;
     return `${SITE}${path.startsWith('/') ? '' : '/'}${path}`;
   };
+
+  filters = {
+    genre: {
+      label: 'Genre',
+      value: '',
+      type: FilterTypes.Picker,
+      options: [
+        { label: 'Semua', value: '' },
+        { label: 'Action', value: 'Action' },
+        { label: 'Adventure', value: 'Adventure' },
+        { label: 'Comedy', value: 'Comedy' },
+        { label: 'Drama', value: 'Drama' },
+        { label: 'Fantasy', value: 'Fantasy' },
+        { label: 'Harem', value: 'Harem' },
+        { label: 'Isekai', value: 'Isekai' },
+        { label: 'Martial Arts', value: 'Martial Arts' },
+        { label: 'Mecha', value: 'Mecha' },
+        { label: 'Mystery', value: 'Mystery' },
+        { label: 'Psychological', value: 'Psychological' },
+        { label: 'Romance', value: 'Romance' },
+        { label: 'School Life', value: 'School Life' },
+        { label: 'Sci-fi', value: 'Sci-fi' },
+        { label: 'Seinen', value: 'Seinen' },
+        { label: 'Shoujo', value: 'Shoujo' },
+        { label: 'Shounen', value: 'Shounen' },
+        { label: 'Slice of Life', value: 'Slice of Life' },
+        { label: 'Sports', value: 'Sports' },
+        { label: 'Supernatural', value: 'Supernatural' },
+        { label: 'Thriller', value: 'Thriller' },
+        { label: 'Wuxia', value: 'Wuxia' },
+        { label: 'Xianxia', value: 'Xianxia' },
+        { label: 'Xuanhuan', value: 'Xuanhuan' },
+      ],
+    },
+    status: {
+      label: 'Status',
+      value: '',
+      type: FilterTypes.Picker,
+      options: [
+        { label: 'Semua', value: '' },
+        { label: 'Ongoing', value: 'Ongoing' },
+        { label: 'Completed', value: 'Completed' },
+        { label: 'Hiatus', value: 'Hiatus' },
+      ],
+    },
+  } satisfies Filters;
 }
 
 export default new MgNovelPlugin();
