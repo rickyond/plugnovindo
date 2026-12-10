@@ -100,7 +100,7 @@ class SoafpPlugin implements Plugin.PluginBase {
       } catch {
         throw createPluginError(PluginError.InvalidResponse, { url: u });
       }
-    });
+    }, false); // No WebView fallback for JSON endpoints
   }
 
   private async fetchHtml(url: string): Promise<string> {
@@ -110,15 +110,17 @@ class SoafpPlugin implements Plugin.PluginBase {
       assertNoChallenge(text);
       checkResponse(res);
       return text;
-    });
+    }, true); // WebView fallback for HTML endpoints
   }
 
   /**
    * Fetch with retry on 429/5xx and optional WebView fallback for Cloudflare challenges.
+   * @param allowWebview Whether to attempt WebView fallback on Cloudflare/Captcha (HTML endpoints only)
    */
   private async fetchWithRetry<T>(
     url: string,
     fetcher: (u: string) => Promise<T>,
+    allowWebview = false,
     maxRetries = 3,
   ): Promise<T> {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -138,16 +140,16 @@ class SoafpPlugin implements Plugin.PluginBase {
           continue;
         }
 
-        // WebView fallback for Cloudflare/Captcha
+        // WebView fallback for Cloudflare/Captcha (HTML endpoints only)
         if (
+          allowWebview &&
           (code === PluginError.Captcha || code === PluginError.Cloudflare) &&
           attempt === maxRetries
         ) {
           const html = await this.fetchViaWebview(url);
           if (html) {
             assertNoChallenge(html, url, url);
-            // WebView fallback returned HTML for JSON endpoint - treat as failure
-            throw createPluginError(PluginError.InvalidResponse, { url });
+            return html as T;
           }
         }
 
@@ -187,9 +189,10 @@ class SoafpPlugin implements Plugin.PluginBase {
   ): Promise<Plugin.NovelItem[]> {
     const sort = showLatestNovels ? 'date' : filters?.sort?.value || 'date';
     const orderby = sort === 'title' ? 'title' : sort === 'id' ? 'id' : 'date';
+    const order = sort === 'title' ? 'asc' : 'desc';
     const url =
       `${SITE}/wp-json/wp/v2/novel?per_page=${PER_PAGE}&page=${pageNo}` +
-      `&orderby=${orderby}&order=desc` +
+      `&orderby=${orderby}&order=${order}` +
       `&_fields=id,slug,link,title,featured_img,genres,tags,statuses,date`;
     const novels = await this.fetchJson<WpNovel[]>(url);
     return toItems(novels);
