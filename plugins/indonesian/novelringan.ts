@@ -54,7 +54,7 @@ const encodeBase64 = (bytes: Uint8Array): string => {
   return out;
 };
 
-// EXIF Orientation value: 3 rotates 180deg, 2 mirrors horizontally.
+// EXIF Orientation value: 4 mirrors vertically, 2 mirrors horizontally.
 const exifSegment = (orientation: number): number[] => {
   const tiff = [
     0x49,
@@ -101,10 +101,12 @@ const exifSegment = (orientation: number): number[] => {
 };
 
 /**
- * The site stores `flip-`/`flop-` uploads rotated 180deg or mirrored and
- * undoes it with CSS, which the app's cover image never sees. The proxy that
- * used to do it (wsrv.nl) is now refused by the origin, so hand the rotation
- * to the app's image decoder through an EXIF Orientation tag instead.
+ * The site stores `flip-`/`flop-` uploads mirrored and undoes it with CSS,
+ * which the app's cover image never sees. The CSS rule it does use
+ * (`rotate(180deg)`) is itself wrong: the files are mirrored vertically, not
+ * rotated. The proxy that used to help (wsrv.nl) is refused by the origin
+ * (403), so the fix is handed to the app's image decoder through an EXIF
+ * Orientation tag.
  */
 const rotatedDataUri = async (
   url: string,
@@ -131,7 +133,7 @@ class NovelRingan implements Plugin.PluginBase {
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png?v=4';
   site = 'https://novelringan.com/';
-  version = '1.1.11';
+  version = '1.1.12';
 
   private async resolveCover(
     sxrx?: string,
@@ -141,7 +143,7 @@ class NovelRingan implements Plugin.PluginBase {
     if (clean) {
       const url = `${this.site}wp-content/uploads/${clean}`;
       if (/(^|\/)flip-/.test(clean)) {
-        return (await rotatedDataUri(url, 3)) || url;
+        return (await rotatedDataUri(url, 4)) || url;
       }
       if (/(^|\/)flop-/.test(clean)) {
         return (await rotatedDataUri(url, 2)) || url;
