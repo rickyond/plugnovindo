@@ -110,15 +110,21 @@ const WEBVIEW_USER_AGENT =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 
+// Cloudflare binds `cf_clearance` to the UA that solved the challenge. Every
+// fetchApi call must present the same UA as the hidden WebView, or the cookie
+// from a passed challenge is rejected and the page stays behind the check.
+const HEADERS = { 'User-Agent': WEBVIEW_USER_AGENT };
+
 class SakuraNovel implements Plugin.PluginBase {
   id = 'sakura.id';
   name = 'SakuraNovel';
   icon = 'src/id/sakuranovel/icon.png?v=4';
   site = 'https://sakuranovel.id/';
-  version = '1.1.3';
+  version = '1.1.4';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,
+      ...HEADERS,
     },
   };
 
@@ -130,7 +136,7 @@ class SakuraNovel implements Plugin.PluginBase {
         typeof AbortController !== 'undefined' ? new AbortController() : null;
       timeout = controller ? setTimeout(() => controller.abort(), 4000) : null;
       const res = await fetchApi(url, {
-        headers: { Referer: this.site },
+        headers: { Referer: this.site, ...HEADERS },
         ...(controller ? { signal: controller.signal } : {}),
       });
       if (!res.ok) return url;
@@ -176,7 +182,7 @@ class SakuraNovel implements Plugin.PluginBase {
     options?: { search?: boolean; notFoundCode?: PluginErrorCode },
   ): Promise<string> {
     try {
-      const result = await fetchApi(url);
+      const result = await fetchApi(url, { headers: HEADERS });
       const body = await result.text();
       assertNoChallenge(body, url, result.url);
       checkResponse(result, options);

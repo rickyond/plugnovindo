@@ -13,6 +13,14 @@ import {
 
 const { fetchApi } = fetchLib;
 
+// Cloudflare binds `cf_clearance` to the UA that solved the challenge. The
+// hidden WebView already presents this UA; fetchApi must match it or the
+// cookie from a passed challenge is rejected.
+const WEBVIEW_USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+const HEADERS = { 'User-Agent': WEBVIEW_USER_AGENT };
+
 const base64Chars =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -44,22 +52,29 @@ class NovelRingan implements Plugin.PluginBase {
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png?v=4';
   site = 'https://novelringan.com/';
-  version = '1.1.9';
-  coverUriPrefix = 'https://i0.wp.com/novelringan.com/wp-content/uploads/';
+  version = '1.1.10';
 
   private resolveCover(sxrx?: string): string | undefined {
     const clean = sxrx?.trim().replace(/^\/+/, '');
     if (!clean) return undefined;
     const origUrl = `${this.site}wp-content/uploads/${clean}`;
-    // novelringan.com obfuscates `/flip-` covers by flipping vertically and shifting hue by -120deg.
-    // Restore via wsrv.nl (`&flip&hue=120` for `/flip-`, `&flop` for `/flop-`).
+    // novelringan.com obfuscates `/flip-` covers by flipping vertically and shifting hue.
+    // Newer files bake the shift into the name (`flip-hue-45-…`), older ones use
+    // -120deg; restore via wsrv.nl (`&flop` for `/flop-` files).
+    // wsrv.nl answers 403 for a few uploads; `errorredirect` then serves the raw
+    // file, so the poster is flipped instead of missing.
+    const proxy = (query: string) =>
+      `https://wsrv.nl/?url=${encodeURIComponent(origUrl)}${query}&errorredirect=${encodeURIComponent(origUrl)}`;
     if (clean.includes('/flip-') || clean.startsWith('flip-')) {
-      return `https://wsrv.nl/?url=${encodeURIComponent(origUrl)}&flip&hue=120`;
+      const hue = clean.match(/flip-hue-?(\d+)/i)?.[1] || '120';
+      return proxy(`&flip&hue=${hue}`);
     }
     if (clean.includes('/flop-') || clean.startsWith('flop-')) {
-      return `https://wsrv.nl/?url=${encodeURIComponent(origUrl)}&flop`;
+      return proxy('&flop');
     }
-    return `${this.coverUriPrefix}${clean}`;
+    // i0.wp.com (Photon) no longer serves this site's uploads and answers 403,
+    // so read the plain upload directly from the origin.
+    return origUrl;
   }
 
   private async fetchHtml(
@@ -70,7 +85,7 @@ class NovelRingan implements Plugin.PluginBase {
 
     for (;;) {
       try {
-        const result = await fetchApi(url);
+        const result = await fetchApi(url, { headers: HEADERS });
         const body = await result.text();
         assertNoChallenge(body, url, result.url);
         checkResponse(result, options);
@@ -130,9 +145,7 @@ class NovelRingan implements Plugin.PluginBase {
         waitForSelector: 'article',
         timeoutMs: 20000,
         settleMs: 1500,
-        userAgent:
-          'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
-          '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+        userAgent: WEBVIEW_USER_AGENT,
       });
       return result.ok && result.html ? result.html : undefined;
     } catch {
@@ -153,9 +166,13 @@ class NovelRingan implements Plugin.PluginBase {
 
     loadedCheerio('article.post').each((idx, ele) => {
       const novelName = loadedCheerio(ele).find('.entry-title').text()?.trim();
-      const novelCover = this.resolveCover(
-        loadedCheerio(ele).find('img').attr('data-sxrx'),
-      );
+      const img = loadedCheerio(ele).find('img');
+      // A card without `data-sxrx` only has the Photon placeholder in `src`,
+      // and i0.wp.com answers 403 now, so prefer no cover over a broken one.
+      const src = img.attr('src');
+      const novelCover =
+        this.resolveCover(img.attr('data-sxrx')) ||
+        (src && !/i\d\.wp\.com|image-placeholder/i.test(src) ? src : undefined);
       const novelUrl = loadedCheerio(ele).find('h2 > a').attr('href');
 
       if (!novelUrl) return;
@@ -254,9 +271,13 @@ class NovelRingan implements Plugin.PluginBase {
       chapters: [],
     };
 
-    novel.cover = this.resolveCover(
-      loadedCheerio('img.ts-post-image').attr('data-sxrx'),
-    );
+    const coverImg = loadedCheerio('img.ts-post-image');
+    const coverSrc = coverImg.attr('src');
+    novel.cover =
+      this.resolveCover(coverImg.attr('data-sxrx')) ||
+      (coverSrc && !/i\d\.wp\.com|image-placeholder/i.test(coverSrc)
+        ? coverSrc
+        : undefined);
 
     loadedCheerio('.maininfo li').each(function () {
       const detailName = loadedCheerio(this).find('b').text().trim();

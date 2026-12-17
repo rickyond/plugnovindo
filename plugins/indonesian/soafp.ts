@@ -16,16 +16,11 @@ import {
 const SITE = 'https://soafp.com';
 const PER_PAGE = 30;
 // ponytail: site serves a JS challenge to the default Android UA; desktop UA passes and works in-app too.
-const HEADERS = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36',
-};
-
-// Cloudflare treats the app's default WebView UA more harshly than a
-// regular Chrome Android UA, so the hidden WebView presents the latter.
+// The hidden WebView and fetchApi must present the same UA: Cloudflare binds
+// `cf_clearance` to the UA that solved the challenge.
 const WEBVIEW_USER_AGENT =
-  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36';
+const HEADERS = { 'User-Agent': WEBVIEW_USER_AGENT };
 
 type WpNovel = {
   id: number;
@@ -34,7 +29,7 @@ type WpNovel = {
   title: { rendered: string };
   excerpt?: { rendered: string };
   content?: { rendered: string };
-  featured_img?: string;
+  featured_img?: string | false;
   featured_media?: number;
   genres?: number[];
   tags?: number[];
@@ -49,7 +44,10 @@ const toItems = (novels: WpNovel[]): Plugin.NovelItem[] =>
   novels.map(n => ({
     name: n.title.rendered,
     path: n.link.replace(SITE, ''),
-    cover: n.featured_img || '',
+    // The REST `featured_img` is `false` for novels the site itself has no
+    // poster for. Omitting the field lets LNReader draw its default cover
+    // instead of an empty image slot.
+    cover: n.featured_img || undefined,
   }));
 
 const statusFromClassList = (classList?: string[]): string => {
@@ -74,7 +72,7 @@ class SoafpPlugin implements Plugin.PluginBase {
   // Query keeps the icon URL stable per artwork: the app caches bitmaps by URL.
   icon = 'src/id/soafp/icon.png?v=4';
   site = SITE;
-  version = '1.0.3';
+  version = '1.0.4';
 
   filters = {
     sort: {
@@ -90,27 +88,35 @@ class SoafpPlugin implements Plugin.PluginBase {
   } satisfies Filters;
 
   private async fetchJson<T>(url: string): Promise<T> {
-    return this.fetchWithRetry(url, async u => {
-      const res = await fetchApi(u, { headers: HEADERS });
-      const text = await res.text();
-      assertNoChallenge(text);
-      checkResponse(res);
-      try {
-        return JSON.parse(text) as T;
-      } catch {
-        throw createPluginError(PluginError.InvalidResponse, { url: u });
-      }
-    }, false); // No WebView fallback for JSON endpoints
+    return this.fetchWithRetry(
+      url,
+      async u => {
+        const res = await fetchApi(u, { headers: HEADERS });
+        const text = await res.text();
+        assertNoChallenge(text);
+        checkResponse(res);
+        try {
+          return JSON.parse(text) as T;
+        } catch {
+          throw createPluginError(PluginError.InvalidResponse, { url: u });
+        }
+      },
+      false,
+    ); // No WebView fallback for JSON endpoints
   }
 
   private async fetchHtml(url: string): Promise<string> {
-    return this.fetchWithRetry(url, async u => {
-      const res = await fetchApi(u, { headers: HEADERS });
-      const text = await res.text();
-      assertNoChallenge(text);
-      checkResponse(res);
-      return text;
-    }, true); // WebView fallback for HTML endpoints
+    return this.fetchWithRetry(
+      url,
+      async u => {
+        const res = await fetchApi(u, { headers: HEADERS });
+        const text = await res.text();
+        assertNoChallenge(text);
+        checkResponse(res);
+        return text;
+      },
+      true,
+    ); // WebView fallback for HTML endpoints
   }
 
   /**
@@ -253,7 +259,9 @@ class SoafpPlugin implements Plugin.PluginBase {
       novel.title.rendered ||
       'Tanpa Judul';
     const cover =
-      $('img.wp-post-image').first().attr('src') || novel.featured_img || '';
+      $('img.wp-post-image').first().attr('src') ||
+      novel.featured_img ||
+      undefined;
     const badge = $('.status-badge').first().text().trim();
     const status = /complete/i.test(badge)
       ? NovelStatus.Completed
