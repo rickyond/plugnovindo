@@ -13,14 +13,6 @@ import {
 
 const { fetchApi } = fetchLib;
 
-// Cloudflare binds `cf_clearance` to the UA that solved the challenge. The
-// hidden WebView already presents this UA; fetchApi must match it or the
-// cookie from a passed challenge is rejected.
-const WEBVIEW_USER_AGENT =
-  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
-const HEADERS = { 'User-Agent': WEBVIEW_USER_AGENT };
-
 const base64Chars =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -47,34 +39,119 @@ const decodeBase64Utf8 = (input: string): string => {
   }
 };
 
+const encodeBase64 = (bytes: Uint8Array): string => {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i];
+    const b = bytes[i + 1];
+    const c = bytes[i + 2];
+    out += base64Chars[a >> 2];
+    out += base64Chars[((a & 3) << 4) | ((b ?? 0) >> 4)];
+    out +=
+      b === undefined ? '=' : base64Chars[((b & 15) << 2) | ((c ?? 0) >> 6)];
+    out += c === undefined ? '=' : base64Chars[c & 63];
+  }
+  return out;
+};
+
+// EXIF Orientation value: 3 rotates 180deg, 2 mirrors horizontally.
+const exifSegment = (orientation: number): number[] => {
+  const tiff = [
+    0x49,
+    0x49,
+    0x2a,
+    0x00,
+    0x08,
+    0x00,
+    0x00,
+    0x00, // little-endian TIFF header
+    0x01,
+    0x00, // one IFD entry
+    0x12,
+    0x01,
+    0x03,
+    0x00,
+    0x01,
+    0x00,
+    0x00,
+    0x00, // Orientation, SHORT, 1
+    orientation,
+    0x00,
+    0x00,
+    0x00, // value
+    0x00,
+    0x00,
+    0x00,
+    0x00, // no next IFD
+  ];
+  const length = 2 + 6 + tiff.length;
+  return [
+    0xff,
+    0xe1,
+    length >> 8,
+    length & 0xff,
+    0x45,
+    0x78,
+    0x69,
+    0x66,
+    0x00,
+    0x00, // "Exif\0\0"
+    ...tiff,
+  ];
+};
+
+/**
+ * The site stores `flip-`/`flop-` uploads rotated 180deg or mirrored and
+ * undoes it with CSS, which the app's cover image never sees. The proxy that
+ * used to do it (wsrv.nl) is now refused by the origin, so hand the rotation
+ * to the app's image decoder through an EXIF Orientation tag instead.
+ */
+const rotatedDataUri = async (
+  url: string,
+  orientation: number,
+): Promise<string | undefined> => {
+  try {
+    const res = await fetchApi(url);
+    if (!res.ok) return undefined;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;
+    const segment = exifSegment(orientation);
+    const out = new Uint8Array(bytes.length + segment.length);
+    out.set(bytes.subarray(0, 2));
+    out.set(segment, 2);
+    out.set(bytes.subarray(2), 2 + segment.length);
+    return `data:image/jpeg;base64,${encodeBase64(out)}`;
+  } catch {
+    return undefined;
+  }
+};
+
 class NovelRingan implements Plugin.PluginBase {
   id = 'novelringan.com';
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png?v=4';
   site = 'https://novelringan.com/';
-  version = '1.1.10';
+  version = '1.1.11';
 
-  private resolveCover(sxrx?: string): string | undefined {
+  private async resolveCover(
+    sxrx?: string,
+    src?: string,
+  ): Promise<string | undefined> {
     const clean = sxrx?.trim().replace(/^\/+/, '');
-    if (!clean) return undefined;
-    const origUrl = `${this.site}wp-content/uploads/${clean}`;
-    // novelringan.com obfuscates `/flip-` covers by flipping vertically and shifting hue.
-    // Newer files bake the shift into the name (`flip-hue-45-…`), older ones use
-    // -120deg; restore via wsrv.nl (`&flop` for `/flop-` files).
-    // wsrv.nl answers 403 for a few uploads; `errorredirect` then serves the raw
-    // file, so the poster is flipped instead of missing.
-    const proxy = (query: string) =>
-      `https://wsrv.nl/?url=${encodeURIComponent(origUrl)}${query}&errorredirect=${encodeURIComponent(origUrl)}`;
-    if (clean.includes('/flip-') || clean.startsWith('flip-')) {
-      const hue = clean.match(/flip-hue-?(\d+)/i)?.[1] || '120';
-      return proxy(`&flip&hue=${hue}`);
+    if (clean) {
+      const url = `${this.site}wp-content/uploads/${clean}`;
+      if (/(^|\/)flip-/.test(clean)) {
+        return (await rotatedDataUri(url, 3)) || url;
+      }
+      if (/(^|\/)flop-/.test(clean)) {
+        return (await rotatedDataUri(url, 2)) || url;
+      }
+      // i0.wp.com (Photon) no longer serves this site's uploads.
+      return url;
     }
-    if (clean.includes('/flop-') || clean.startsWith('flop-')) {
-      return proxy('&flop');
-    }
-    // i0.wp.com (Photon) no longer serves this site's uploads and answers 403,
-    // so read the plain upload directly from the origin.
-    return origUrl;
+    // A card without `data-sxrx` only has the Photon placeholder in `src`.
+    if (src && !/i\d\.wp\.com|image-placeholder/i.test(src)) return src;
+    return undefined;
   }
 
   private async fetchHtml(
@@ -85,7 +162,7 @@ class NovelRingan implements Plugin.PluginBase {
 
     for (;;) {
       try {
-        const result = await fetchApi(url, { headers: HEADERS });
+        const result = await fetchApi(url);
         const body = await result.text();
         assertNoChallenge(body, url, result.url);
         checkResponse(result, options);
@@ -133,7 +210,6 @@ class NovelRingan implements Plugin.PluginBase {
             waitForSelector?: string;
             timeoutMs?: number;
             settleMs?: number;
-            userAgent?: string;
           },
         ) => Promise<{ ok: boolean; html: string }>;
       }
@@ -145,7 +221,6 @@ class NovelRingan implements Plugin.PluginBase {
         waitForSelector: 'article',
         timeoutMs: 20000,
         settleMs: 1500,
-        userAgent: WEBVIEW_USER_AGENT,
       });
       return result.ok && result.html ? result.html : undefined;
     } catch {
@@ -161,32 +236,34 @@ class NovelRingan implements Plugin.PluginBase {
     return path.replace(/^https?:\/\/[^/]+/i, '').replace(/^\/+/, '');
   }
 
-  parseNovels(loadedCheerio: CheerioAPI) {
-    const novels: Plugin.NovelItem[] = [];
+  async parseNovels(loadedCheerio: CheerioAPI): Promise<Plugin.NovelItem[]> {
+    const items: {
+      name: string;
+      path: string;
+      sxrx?: string;
+      src?: string;
+    }[] = [];
 
     loadedCheerio('article.post').each((idx, ele) => {
-      const novelName = loadedCheerio(ele).find('.entry-title').text()?.trim();
+      const name = loadedCheerio(ele).find('.entry-title').text().trim();
       const img = loadedCheerio(ele).find('img');
-      // A card without `data-sxrx` only has the Photon placeholder in `src`,
-      // and i0.wp.com answers 403 now, so prefer no cover over a broken one.
-      const src = img.attr('src');
-      const novelCover =
-        this.resolveCover(img.attr('data-sxrx')) ||
-        (src && !/i\d\.wp\.com|image-placeholder/i.test(src) ? src : undefined);
-      const novelUrl = loadedCheerio(ele).find('h2 > a').attr('href');
-
-      if (!novelUrl) return;
-
-      const novel = {
-        name: novelName,
-        cover: novelCover,
-        path: novelUrl.replace(this.site, ''),
-      };
-
-      novels.push(novel);
+      const href = loadedCheerio(ele).find('h2 > a').attr('href');
+      if (!href) return;
+      items.push({
+        name,
+        path: href.replace(this.site, ''),
+        sxrx: img.attr('data-sxrx'),
+        src: img.attr('src'),
+      });
     });
 
-    return novels;
+    return Promise.all(
+      items.map(async item => ({
+        name: item.name,
+        path: item.path,
+        cover: await this.resolveCover(item.sxrx, item.src),
+      })),
+    );
   }
 
   async popularNovels(
@@ -272,12 +349,10 @@ class NovelRingan implements Plugin.PluginBase {
     };
 
     const coverImg = loadedCheerio('img.ts-post-image');
-    const coverSrc = coverImg.attr('src');
-    novel.cover =
-      this.resolveCover(coverImg.attr('data-sxrx')) ||
-      (coverSrc && !/i\d\.wp\.com|image-placeholder/i.test(coverSrc)
-        ? coverSrc
-        : undefined);
+    novel.cover = await this.resolveCover(
+      coverImg.attr('data-sxrx'),
+      coverImg.attr('src'),
+    );
 
     loadedCheerio('.maininfo li').each(function () {
       const detailName = loadedCheerio(this).find('b').text().trim();

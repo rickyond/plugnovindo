@@ -104,27 +104,15 @@ function pickProseBlock(
   return best;
 }
 
-// Cloudflare treats the app's default `; wv)` WebView UA more harshly than a
-// regular Chrome Android UA, so the hidden WebView presents the latter.
-const WEBVIEW_USER_AGENT =
-  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
-
-// Cloudflare binds `cf_clearance` to the UA that solved the challenge. Every
-// fetchApi call must present the same UA as the hidden WebView, or the cookie
-// from a passed challenge is rejected and the page stays behind the check.
-const HEADERS = { 'User-Agent': WEBVIEW_USER_AGENT };
-
 class SakuraNovel implements Plugin.PluginBase {
   id = 'sakura.id';
   name = 'SakuraNovel';
   icon = 'src/id/sakuranovel/icon.png?v=4';
   site = 'https://sakuranovel.id/';
-  version = '1.1.4';
+  version = '1.1.5';
   imageRequestInit: Plugin.ImageRequestInit = {
     headers: {
       Referer: this.site,
-      ...HEADERS,
     },
   };
 
@@ -136,7 +124,7 @@ class SakuraNovel implements Plugin.PluginBase {
         typeof AbortController !== 'undefined' ? new AbortController() : null;
       timeout = controller ? setTimeout(() => controller.abort(), 4000) : null;
       const res = await fetchApi(url, {
-        headers: { Referer: this.site, ...HEADERS },
+        headers: { Referer: this.site },
         ...(controller ? { signal: controller.signal } : {}),
       });
       if (!res.ok) return url;
@@ -177,12 +165,15 @@ class SakuraNovel implements Plugin.PluginBase {
     return novels;
   }
 
+  // No User-Agent override here: Cloudflare binds `cf_clearance` to the UA
+  // that solved the check, and the app solves it with the device UA. A custom
+  // UA makes that cookie useless, both for fetchApi and for the check WebView.
   private async fetchHtml(
     url: string,
     options?: { search?: boolean; notFoundCode?: PluginErrorCode },
   ): Promise<string> {
     try {
-      const result = await fetchApi(url, { headers: HEADERS });
+      const result = await fetchApi(url);
       const body = await result.text();
       assertNoChallenge(body, url, result.url);
       checkResponse(result, options);
@@ -213,7 +204,6 @@ class SakuraNovel implements Plugin.PluginBase {
           '#chapter-content, #chapter-reader, article, .entry-content, .series-synops',
         timeoutMs: 45000,
         settleMs: 2500,
-        userAgent: WEBVIEW_USER_AGENT,
       });
       // The hidden WebView reports ok=false when the selector never matches
       // (e.g. the layout changed), yet still returns the fully loaded HTML.
