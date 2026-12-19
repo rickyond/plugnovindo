@@ -1,5 +1,6 @@
+import { load } from 'cheerio';
 import { fetchApi, fetchViaWebview } from '@libs/fetch';
-import { sanitizeHtml } from '@libs/sanitize';
+import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { NovelStatus } from '@libs/novelStatus';
 import { Filters, FilterTypes } from '@libs/filterInputs';
@@ -50,13 +51,6 @@ type ApiChapter = {
   isFree?: boolean;
 };
 
-type ApiChapterDetail = ApiChapter & {
-  novelSlug?: string;
-  novelTitle?: string;
-  volumeName?: string;
-  content?: string;
-};
-
 // Cloudflare treats the app's default WebView UA more harshly than a
 // regular Chrome Android UA, so the hidden WebView presents the latter.
 const WEBVIEW_USER_AGENT =
@@ -70,7 +64,7 @@ class ArchivesNovelPlugin implements Plugin.PluginBase {
   name = 'Archives Novel';
   icon = 'src/id/archtranslation/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.2';
+  version = '1.0.3';
 
   private catalogCache?: Promise<ApiNovel[]>;
 
@@ -206,15 +200,24 @@ class ArchivesNovelPlugin implements Plugin.PluginBase {
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
     const slug = novelPath.replace(/^novel\//, '').replace(/\/+$/, '');
-    const novel = await this.fetchJson<ApiNovel>(`${API}/novels/${slug}`);
+    const catalog = await this.getCatalog();
+    const novel = catalog.find(item => item.slug === slug);
+    if (!novel) {
+      throw createPluginError(PluginError.NotFound, {
+        url: `${SITE}/novel/${slug}`,
+      });
+    }
+    const { volumes = [] } = await this.fetchJson<{ volumes?: ApiVolume[] }>(
+      `${SITE}/api/novels/${slug}/volumes`,
+    );
 
     const chapters: Plugin.ChapterItem[] = [];
-    for (const volume of novel.volumes || []) {
+    for (const volume of volumes) {
       for (const chapter of volume.chapters || []) {
         chapters.push({
           name:
             (volume.volumeName ? `${volume.volumeName} — ` : '') +
-            (chapter.chapterNumber || chapter.title || ''),
+            (chapter.title || chapter.chapterNumber || chapter.slug),
           path: `novel/${novel.slug}/chapter/${chapter.slug}`,
           chapterNumber: chapter.sort,
           releaseTime: chapter.releaseDate || undefined,
@@ -252,20 +255,18 @@ class ArchivesNovelPlugin implements Plugin.PluginBase {
       });
     }
     const [, novelSlug, chapterSlug] = match;
-    const chapter = await this.fetchJson<ApiChapterDetail>(
-      `${API}/novels/${novelSlug}/chapters/${chapterSlug}`,
-    );
-
-    if (!chapter.content) {
-      throw createPluginError(PluginError.EmptyContent, {
-        url: `${API}/novels/${novelSlug}/chapters/${chapterSlug}`,
-      });
+    const url = `${SITE}/novel/${novelSlug}/chapter/${chapterSlug}`;
+    const html = await this.fetchHtml(url, {
+      notFoundCode: PluginError.NotFound,
+    });
+    const $ = load(html);
+    const content = $('.chapter-reader-body').first();
+    if (!content.length) {
+      throw createPluginError(PluginError.EmptyContent, { url });
     }
-    const chapterText = sanitizeHtml(chapter.content, { baseUrl: SITE });
+    const chapterText = sanitizeContent($, content, { baseUrl: SITE });
     if (!chapterText) {
-      throw createPluginError(PluginError.EmptyContent, {
-        url: `${API}/novels/${novelSlug}/chapters/${chapterSlug}`,
-      });
+      throw createPluginError(PluginError.EmptyContent, { url });
     }
     return chapterText;
   }
