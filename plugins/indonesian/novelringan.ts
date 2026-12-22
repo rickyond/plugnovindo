@@ -3,6 +3,7 @@ import * as fetchLib from '@libs/fetch';
 import { sanitizeContent } from '@libs/sanitize';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
+import { NovelStatus } from '@libs/novelStatus';
 import {
   PluginError,
   assertNoChallenge,
@@ -128,32 +129,80 @@ const rotatedDataUri = async (
   }
 };
 
+const SITE = 'https://novelringan.com/';
+
+const MONTHS: Record<string, string> = {
+  jan: '01',
+  feb: '02',
+  mar: '03',
+  apr: '04',
+  mei: '05',
+  jun: '06',
+  jul: '07',
+  agu: '08',
+  sep: '09',
+  okt: '10',
+  nov: '11',
+  des: '12',
+};
+
+const parseChapterDate = (value?: string): string | undefined => {
+  const match = value?.trim().match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (!match) return undefined;
+  const month = MONTHS[match[2].slice(0, 3).toLowerCase()];
+  return month
+    ? `${match[3]}-${month}-${match[1].padStart(2, '0')}`
+    : undefined;
+};
+
+type ChapterEntry = [slug: string, title: string, date?: string];
+
 class NovelRingan implements Plugin.PluginBase {
   id = 'novelringan.com';
   name = 'NovelRingan';
   icon = 'src/id/novelringan/icon.png?v=4';
-  site = 'https://novelringan.com/';
-  version = '1.1.12';
+  site = SITE;
+  version = '1.1.13';
 
   private async resolveCover(
-    sxrx?: string,
+    rawCover?: string,
     src?: string,
   ): Promise<string | undefined> {
-    const clean = sxrx?.trim().replace(/^\/+/, '');
-    if (clean) {
-      const url = `${this.site}wp-content/uploads/${clean}`;
-      if (/(^|\/)flip-/.test(clean)) {
-        return (await rotatedDataUri(url, 4)) || url;
-      }
-      if (/(^|\/)flop-/.test(clean)) {
-        return (await rotatedDataUri(url, 2)) || url;
-      }
-      // i0.wp.com (Photon) no longer serves this site's uploads.
-      return url;
+    const clean = rawCover?.trim();
+    if (!clean) {
+      // A card without a cover attribute only has the placeholder in `src`.
+      if (src && !/cover-placeholder|i\d\.wp\.com|image-placeholder/i.test(src))
+        return src;
+      return undefined;
     }
-    // A card without `data-sxrx` only has the Photon placeholder in `src`.
-    if (src && !/i\d\.wp\.com|image-placeholder/i.test(src)) return src;
-    return undefined;
+
+    let url: string;
+    if (/^https?:\/\//i.test(clean)) {
+      url = clean;
+    } else if (clean.startsWith('/')) {
+      url = `${SITE.replace(/\/$/, '')}${clean}`;
+    } else {
+      url = `${SITE}wp-content/uploads/${clean.replace(/^\/+/, '')}`;
+    }
+
+    if (/(^|\/)flip-/.test(clean)) {
+      return (await rotatedDataUri(url, 4)) || url;
+    }
+    if (/(^|\/)flop-/.test(clean)) {
+      return (await rotatedDataUri(url, 2)) || url;
+    }
+    return url;
+  }
+
+  private statusOf(value: string): string {
+    const status = value.toLowerCase();
+    if (status.includes('ongoing')) return NovelStatus.Ongoing;
+    if (status.includes('completed')) return NovelStatus.Completed;
+    if (status.includes('hiatus')) return NovelStatus.OnHiatus;
+    if (status.includes('cancel') || status.includes('dropped')) {
+      return NovelStatus.Cancelled;
+    }
+    return NovelStatus.Unknown;
   }
 
   private async fetchHtml(
@@ -220,7 +269,7 @@ class NovelRingan implements Plugin.PluginBase {
 
     try {
       const result = await viaWebview(url, {
-        waitForSelector: 'article',
+        waitForSelector: 'main, article',
         timeoutMs: 20000,
         settleMs: 1500,
       });
@@ -242,28 +291,34 @@ class NovelRingan implements Plugin.PluginBase {
     const items: {
       name: string;
       path: string;
-      sxrx?: string;
+      cover?: string;
       src?: string;
     }[] = [];
 
-    loadedCheerio('article.post').each((idx, ele) => {
-      const name = loadedCheerio(ele).find('.entry-title').text().trim();
-      const img = loadedCheerio(ele).find('img');
-      const href = loadedCheerio(ele).find('h2 > a').attr('href');
-      if (!href) return;
-      items.push({
-        name,
-        path: href.replace(this.site, ''),
-        sxrx: img.attr('data-sxrx'),
-        src: img.attr('src'),
-      });
-    });
+    loadedCheerio('ol.series-list > li, ol.latest-grid > li.series-card').each(
+      (_, ele) => {
+        const card = loadedCheerio(ele);
+        const link = card.find('strong.list-title a, h2 a').first();
+        const href = link.attr('href');
+        if (!href) return;
+
+        const name = link.text().trim() || link.attr('title')?.trim() || '';
+        const img = card.find('img.list-cover, img.cover-img, img').first();
+
+        items.push({
+          name,
+          path: href.replace(/^https?:\/\/[^/]+/i, '').replace(/^\/+/, ''),
+          cover: img.attr('data-cover') || img.attr('data-sxrx'),
+          src: img.attr('src'),
+        });
+      },
+    );
 
     return Promise.all(
       items.map(async item => ({
         name: item.name,
         path: item.path,
-        cover: await this.resolveCover(item.sxrx, item.src),
+        cover: await this.resolveCover(item.cover, item.src),
       })),
     );
   }
@@ -282,22 +337,28 @@ class NovelRingan implements Plugin.PluginBase {
       Boolean(filters?.genre?.value?.length);
 
     let link: string;
-    if (!hasCustomFilters && (sort === 'update' || sort === 'latest')) {
-      const base =
+    if (!hasCustomFilters && sort === 'update') {
+      // The homepage is the "Update terbaru" feed.
+      link = page <= 1 ? this.site : `${this.site}page/${page}/`;
+    } else if (!hasCustomFilters && sort === 'latest') {
+      link =
         page <= 1 ? `${this.site}series/` : `${this.site}series/page/${page}/`;
-      link = sort === 'update' ? `${base}?order=update` : base;
     } else {
       const base =
         page <= 1
           ? `${this.site}advanced-search/`
           : `${this.site}advanced-search/page/${page}/`;
-      link = `${base}?title&status=${filters?.status?.value || ''}&order=${sort}`;
-      if (filters?.type?.value?.length)
-        link += filters.type.value.map((i: string) => `&type[]=${i}`).join('');
-      if (filters?.genre?.value?.length)
-        link += filters.genre.value
-          .map((i: string) => `&genre[]=${i}`)
-          .join('');
+      const params = new URLSearchParams();
+      params.set('title', '');
+      params.set('status', filters?.status?.value || '');
+      params.set('order', sort || 'update');
+      for (const value of filters?.type?.value || []) {
+        params.append('type[]', value);
+      }
+      for (const value of filters?.genre?.value || []) {
+        params.append('genre[]', value);
+      }
+      link = `${base}?${params.toString()}`;
     }
 
     const body = await this.fetchHtml(link);
@@ -307,7 +368,7 @@ class NovelRingan implements Plugin.PluginBase {
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
     let path = this.normalizePath(novelPath);
-    const slug = path.replace(/\/+$/, '').split('/').pop();
+    const slug = path.replace(/\/+$/, '').split('/').pop() || '';
 
     let body: string;
     try {
@@ -333,60 +394,100 @@ class NovelRingan implements Plugin.PluginBase {
 
     const loadedCheerio = parseHTML(body);
 
-    const styletag = Array.from(
-      loadedCheerio('meta[name=msapplication-TileImage] + style')
-        .html()
-        ?.matchAll(/"(.*?)"/g) || [],
-      m => m[1],
-    );
-
+    const head = loadedCheerio('article.series-head');
     const novel: Plugin.SourceNovel = {
       path,
       name:
-        (styletag[0] || loadedCheerio('.entry-title').text()).trim() ||
+        head.find('.series-info h1, h1').first().text().trim() ||
+        loadedCheerio('h1').first().text().trim() ||
         'Untitled',
-      author: styletag[1],
-      summary: loadedCheerio('.maininfo > span > p').first().text().trim(),
+      summary: loadedCheerio('.synopsis').first().text().trim(),
+      genres:
+        loadedCheerio('.tags a')
+          .map((_, el) => loadedCheerio(el).text().trim())
+          .get()
+          .filter(Boolean)
+          .join(', ') || undefined,
       chapters: [],
     };
 
-    const coverImg = loadedCheerio('img.ts-post-image');
+    const status = loadedCheerio('.series-kind').first().text().trim();
+    if (status) novel.status = this.statusOf(status);
+
+    const coverImg = loadedCheerio('img.cover-img').first();
     novel.cover = await this.resolveCover(
-      coverImg.attr('data-sxrx'),
+      coverImg.attr('data-cover') || coverImg.attr('data-sxrx'),
       coverImg.attr('src'),
     );
 
-    loadedCheerio('.maininfo li').each(function () {
-      const detailName = loadedCheerio(this).find('b').text().trim();
-      const detail = loadedCheerio(this).find('b').remove().end().text().trim();
-
-      switch (detailName) {
-        case 'Status:':
-          novel.status = detail;
-          break;
-        case 'Genre:':
-          novel.genres = detail;
-          break;
+    loadedCheerio('.series-facts div').each((_, el) => {
+      const fact = loadedCheerio(el);
+      const label = fact.find('dt').text().trim().toLowerCase();
+      const value = fact.find('dd').text().trim();
+      if (!value) return;
+      if (label.includes('penulis')) {
+        novel.author = value;
+      } else if (label.includes('artis')) {
+        novel.artist = value;
+      } else if (label.includes('judul asli')) {
+        novel.info = [...(novel.info || []), { label: 'Judul Asli', value }];
+      } else if (label.includes('bahasa asli')) {
+        novel.info = [...(novel.info || []), { label: 'Bahasa Asli', value }];
+      } else if (label.includes('tahun rilis')) {
+        novel.info = [...(novel.info || []), { label: 'Rilis', value }];
       }
     });
 
-    const chapter: Plugin.ChapterItem[] = [];
+    loadedCheerio('.series-stats div').each((_, el) => {
+      const stat = loadedCheerio(el);
+      const label = stat.find('dt').text().trim().toLowerCase();
+      if (label !== 'skor') return;
+      const score = parseFloat(stat.find('dd').text());
+      if (Number.isFinite(score) && score > 0) {
+        novel.rating = Math.min(5, score / 2);
+      }
+    });
 
-    loadedCheerio('.bxcl > ul > li').each((i, el) => {
-      const chapterName = loadedCheerio(el).find('a').text().trim();
-      const chapterUrl = loadedCheerio(el).find('a').attr('href');
+    novel.chapters = await this.fetchChapters(slug);
 
-      if (!chapterUrl) return;
+    return novel;
+  }
 
-      chapter.push({
-        name: chapterName,
-        path: chapterUrl.replace(this.site, ''),
+  private async fetchChapters(slug: string): Promise<Plugin.ChapterItem[]> {
+    const url = `${this.site}series/${encodeURIComponent(slug)}/chapters/`;
+    const body = await this.fetchHtml(url, {
+      notFoundCode: PluginError.NovelNotFound,
+    });
+
+    try {
+      const data = JSON.parse(body) as { chapters?: ChapterEntry[] };
+      if (Array.isArray(data.chapters)) {
+        return data.chapters
+          .map(([chapterSlug, title, date]) => ({
+            name: title || chapterSlug,
+            path: `${chapterSlug}/`,
+            releaseTime: parseChapterDate(date),
+          }))
+          .reverse();
+      }
+    } catch {
+      // Fall through to the server-rendered chapter list.
+    }
+
+    const loadedCheerio = parseHTML(body);
+    const chapters: Plugin.ChapterItem[] = [];
+    loadedCheerio('.chapter-grid li a[href]').each((_, el) => {
+      const link = loadedCheerio(el);
+      const href = link.attr('href');
+      if (!href) return;
+      chapters.push({
+        name: link.find('strong').text().trim() || link.text().trim(),
+        path: href.replace(/^https?:\/\/[^/]+/i, '').replace(/^\/+/, ''),
+        releaseTime: link.find('time').attr('datetime')?.slice(0, 10),
       });
     });
 
-    novel.chapters = chapter.reverse();
-
-    return novel;
+    return chapters.reverse();
   }
 
   // NovelRingan never paginates its chapter list; LNReader still calls
@@ -408,11 +509,15 @@ class NovelRingan implements Plugin.PluginBase {
 
     const loadedCheerio = parseHTML(body);
 
-    const content = loadedCheerio('#nr-nv-content').length
-      ? loadedCheerio('#nr-nv-content')
-      : loadedCheerio('.entry-content');
+    const content = loadedCheerio('.reader-body').length
+      ? loadedCheerio('.reader-body')
+      : loadedCheerio('#nr-nv-content').length
+        ? loadedCheerio('#nr-nv-content')
+        : loadedCheerio('.entry-content');
 
-    content.find('div[style*="display:none"], .nrln, script, ins').remove();
+    content
+      .find('.ad-body, div[style*="display:none"], .nrln, script, ins, iframe')
+      .remove();
 
     // The site hides some words in base64 `data-t` attributes and paints them
     // with CSS; put the decoded text back inline.
@@ -423,7 +528,7 @@ class NovelRingan implements Plugin.PluginBase {
 
     const chapterText = sanitizeContent(loadedCheerio, content, {
       baseUrl: url,
-      remove: '.nrln',
+      remove: '.ad-body, .nrln',
     });
     if (!chapterText) {
       throw createPluginError(PluginError.EmptyContent, { url });
@@ -436,8 +541,9 @@ class NovelRingan implements Plugin.PluginBase {
     searchTerm: string,
     page: number,
   ): Promise<Plugin.NovelItem[]> {
-    const base = page <= 1 ? this.site : `${this.site}page/${page}/`;
-    const url = `${base}?s=${encodeURIComponent(searchTerm)}`;
+    const params = new URLSearchParams({ s: searchTerm });
+    if (page > 1) params.set('paged', String(page));
+    const url = `${this.site}?${params.toString()}`;
 
     const body = await this.fetchHtml(url, { search: true });
 
@@ -473,7 +579,6 @@ class NovelRingan implements Plugin.PluginBase {
       label: 'Tipe',
       options: [
         { label: 'Chinese Novel', value: 'chinese-novel' },
-        { label: 'Chinese Web Novel', value: 'chinese-web-novel' },
         { label: 'Filipino Novel', value: 'filipino-novel' },
         { label: 'Indonesia Novel', value: 'indonesia-novel' },
         { label: 'Korean Novel', value: 'korean-novel' },
@@ -489,7 +594,6 @@ class NovelRingan implements Plugin.PluginBase {
         { label: 'Thai Novel', value: 'thai-novel' },
         { label: 'Vietnamese Novel', value: 'vietnamese-novel' },
         { label: 'Web Novel', value: 'web-novel' },
-        { label: 'Webnovel', value: 'webnovel' },
       ],
       type: FilterTypes.CheckboxGroup,
     },
@@ -506,21 +610,16 @@ class NovelRingan implements Plugin.PluginBase {
         { label: 'Drama', value: 'drama' },
         { label: 'Eastern', value: 'eastern' },
         { label: 'Ecchi', value: 'ecchi' },
-        { label: 'Fan-fic', value: 'fan-fic' },
         { label: 'Fan-fiction', value: 'fan-fiction' },
-        { label: 'Fanfiction', value: 'fanfiction' },
         { label: 'Fantasy', value: 'fantasy' },
         { label: 'Game', value: 'game' },
-        { label: 'Games', value: 'games' },
         { label: 'Gender Bender', value: 'gender-bender' },
-        { label: 'H', value: 'h' },
         { label: 'Harem', value: 'harem' },
         { label: 'Historical', value: 'historical' },
         { label: 'Horror', value: 'horror' },
         { label: 'Isekai', value: 'isekai' },
         { label: 'Josei', value: 'josei' },
         { label: 'Lgbt+', value: 'lgbt' },
-        { label: 'Life', value: 'life' },
         { label: 'LitRPG', value: 'litrpg' },
         { label: 'Magic', value: 'magic' },
         { label: 'Magical Realism', value: 'magical-realism' },
@@ -530,13 +629,10 @@ class NovelRingan implements Plugin.PluginBase {
         { label: 'Military', value: 'military' },
         { label: 'Mystery', value: 'mystery' },
         { label: 'Other', value: 'other' },
-        { label: 'Psychologic', value: 'psychologic' },
         { label: 'Psychological', value: 'psychological' },
-        { label: 'Recarnation', value: 'recarnation' },
         { label: 'Redsunworld', value: 'redsunworld' },
         { label: 'Reincarnation', value: 'reincarnation' },
         { label: 'Romance', value: 'romance' },
-        { label: 'School', value: 'school' },
         { label: 'School Life', value: 'school-life' },
         { label: 'Sci-fi', value: 'sci-fi' },
         { label: 'Seinen', value: 'seinen' },
@@ -544,6 +640,7 @@ class NovelRingan implements Plugin.PluginBase {
         { label: 'Shoujo', value: 'shoujo' },
         { label: 'Shoujo Ai', value: 'shoujo-ai' },
         { label: 'Shounen', value: 'shounen' },
+        { label: 'Shounen Ai', value: 'shounen-ai' },
         { label: 'Slice of Life', value: 'slice-of-life' },
         { label: 'Smut', value: 'smut' },
         { label: 'Sports', value: 'sports' },
@@ -551,8 +648,6 @@ class NovelRingan implements Plugin.PluginBase {
         { label: 'System', value: 'system' },
         { label: 'Tragedy', value: 'tragedy' },
         { label: 'Urban', value: 'urban' },
-        { label: 'Urban Life', value: 'urban-life' },
-        { label: 'Video Games', value: 'video-games' },
         { label: 'Wuxia', value: 'wuxia' },
         { label: 'Xianxia', value: 'xianxia' },
         { label: 'Xuanhuan', value: 'xuanhuan' },
