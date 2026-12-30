@@ -14,7 +14,6 @@ import {
 } from '@libs/pluginError';
 
 const SITE = 'https://archtranslation.com';
-const API = `${SITE}/wp-json/archnovel/v1`;
 
 type ApiNovel = {
   id: string;
@@ -59,12 +58,64 @@ const WEBVIEW_USER_AGENT =
 
 const PAGE_SIZE = 24;
 
+// Pages embed data in React Server Component flight chunks:
+// self.__next_f.push([1,"..."]) where the string is JSON-escaped.
+const decodeFlight = (html: string): string => {
+  let flight = '';
+  const re = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html))) {
+    try {
+      flight += JSON.parse(match[1]) as string;
+    } catch {
+      // ignore malformed chunk
+    }
+  }
+  return flight;
+};
+
+const extractFlightJson = <T>(
+  flight: string,
+  key: string,
+  open: '[' | '{',
+): T | undefined => {
+  const marker = `"${key}":${open}`;
+  const start = flight.indexOf(marker);
+  if (start < 0) return undefined;
+  const from = start + marker.length - 1;
+  const close = open === '[' ? ']' : '}';
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = from; i < flight.length; i++) {
+    const ch = flight[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === open) {
+      depth++;
+    } else if (ch === close && --depth === 0) {
+      try {
+        return JSON.parse(flight.slice(from, i + 1)) as T;
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+};
+
 class ArchivesNovelPlugin implements Plugin.PluginBase {
   id = 'archtranslation';
   name = 'Archives Novel';
   icon = 'src/id/archtranslation/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.3';
+  version = '1.0.4';
 
   private catalogCache?: Promise<ApiNovel[]>;
 
@@ -73,7 +124,16 @@ class ArchivesNovelPlugin implements Plugin.PluginBase {
     options?: { search?: boolean; notFoundCode?: PluginErrorCode },
   ): Promise<string> {
     try {
-      const result = await fetchApi(url);
+      const result = await fetchApi(url, {
+        // Chapter pages return 406 when Sec-Fetch-Mode is cors.
+        mode: 'no-cors',
+        headers: {
+          Accept:
+            'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
+          'Sec-Fetch-Mode': 'no-cors',
+        },
+      });
       const body = await result.text();
       assertNoChallenge(body, url, result.url);
       checkResponse(result, options);
@@ -99,7 +159,7 @@ class ArchivesNovelPlugin implements Plugin.PluginBase {
     try {
       const result = await fetchViaWebview(url, {
         waitForSelector:
-          'body, .post-title, .novel-detail, #chapter-content, article',
+          'body, .post-title, .novel-detail, .chapter-reader-body, #chapter-content, article',
         timeoutMs: 45000,
         settleMs: 2500,
         userAgent: WEBVIEW_USER_AGENT,
@@ -111,25 +171,25 @@ class ArchivesNovelPlugin implements Plugin.PluginBase {
     }
   }
 
-  private async fetchJson<T>(url: string): Promise<T> {
-    const text = await this.fetchHtml(url, {
-      notFoundCode: PluginError.NotFound,
-    });
-    try {
-      return JSON.parse(text) as T;
-    } catch {
-      throw createPluginError(PluginError.InvalidResponse, { url });
-    }
-  }
-
   private getCatalog(): Promise<ApiNovel[]> {
     if (!this.catalogCache) {
-      this.catalogCache = this.fetchJson<ApiNovel[]>(
-        `${API}/novels?per_page=1000`,
-      ).catch(error => {
-        this.catalogCache = undefined;
-        throw error;
-      });
+      const url = `${SITE}/browse`;
+      this.catalogCache = this.fetchHtml(url)
+        .then(html => {
+          const novels = extractFlightJson<ApiNovel[]>(
+            decodeFlight(html),
+            'novels',
+            '[',
+          );
+          if (!novels?.length) {
+            throw createPluginError(PluginError.InvalidResponse, { url });
+          }
+          return novels;
+        })
+        .catch(error => {
+          this.catalogCache = undefined;
+          throw error;
+        });
     }
     return this.catalogCache;
   }
@@ -200,16 +260,22 @@ class ArchivesNovelPlugin implements Plugin.PluginBase {
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
     const slug = novelPath.replace(/^novel\//, '').replace(/\/+$/, '');
-    const catalog = await this.getCatalog();
-    const novel = catalog.find(item => item.slug === slug);
+    const url = `${SITE}/novel/${slug}`;
+    const html = await this.fetchHtml(url, {
+      notFoundCode: PluginError.NotFound,
+    });
+    const flight = decodeFlight(html);
+    const novel = extractFlightJson<ApiNovel>(flight, 'novel', '{');
     if (!novel) {
-      throw createPluginError(PluginError.NotFound, {
-        url: `${SITE}/novel/${slug}`,
-      });
+      throw createPluginError(PluginError.InvalidResponse, { url });
     }
-    const { volumes = [] } = await this.fetchJson<{ volumes?: ApiVolume[] }>(
-      `${SITE}/api/novels/${slug}/volumes`,
-    );
+    if (!novel.synopsis) {
+      novel.synopsis = load(html)('meta[name="description"]')
+        .attr('content')
+        ?.trim();
+    }
+    const volumes =
+      extractFlightJson<ApiVolume[]>(flight, 'volumes', '[') || [];
 
     const chapters: Plugin.ChapterItem[] = [];
     for (const volume of volumes) {
